@@ -1,5 +1,8 @@
 name: Publish verified GrammarForge distribution
 on:
+  push:
+    branches: [work/gameplay-foundation-expansion]
+    paths: [".github/release-request.json"]
   workflow_run:
     workflows: ["GrammarForge and ScriptForge"]
     types: [completed]
@@ -10,22 +13,33 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
+    if: github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Validate explicit experimental request
+        if: github.event_name == 'push'
+        run: node -e 'const r=require("./.github/release-request.json");if(r.channel!=="experimental"||r.version!==require("./package.json").version)throw Error("Invalid experimental release request");'
+      - if: github.event_name == 'push'
+        run: npm ci
+      - if: github.event_name == 'push'
+        run: npm test && npm run test:types
+      - if: github.event_name == 'push'
+        run: npx playwright install --with-deps chromium
+      - if: github.event_name == 'push'
+        run: npm run test:browser
       - run: node build.js --check
       - run: python3 tools/package.py
       - name: Publish the exact tested revision once
         env:
           GH_TOKEN: ${{ github.token }}
-          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           version="$(node -p 'require("./package.json").version')"
           if gh release view "v$version" >/dev/null 2>&1; then

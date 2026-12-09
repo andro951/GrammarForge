@@ -1,3 +1,6 @@
+/// <reference path="geometry2d.d.ts" />
+/// <reference path="levelCurves.d.ts" />
+/// <reference path="work.d.ts" />
 /** Global script API for application and extension authors. */
 declare namespace ReactionForge {
     const version: string;
@@ -42,7 +45,7 @@ declare namespace ReactionForge {
     }
     class SnapshotManager {
         readonly size:number;readonly dirtyCount:number;readonly readyCount:number;readonly pendingCount:number;readonly isDisposed:boolean;
-        createGroup(id:string):SnapshotGroup;getGroup(id:string):SnapshotGroup|undefined;removeGroup(id:string):boolean;
+        registerRestoreValidator(id:string,validate:(manager:SnapshotManager)=>boolean|string|void):Disposer;lockMutations(message?:string):{dispose():boolean};createGroup(id:string):SnapshotGroup;getGroup(id:string):SnapshotGroup|undefined;removeGroup(id:string):boolean;
         captureGroups(groups:Iterable<string|SnapshotGroup>):StateSnapshot;captureDirty():StateSnapshot;captureAll():StateSnapshot;
         beginSave(groups?:Iterable<string|SnapshotGroup>):StateSnapshot;completeSave(snapshot:StateSnapshot):boolean;failSave(snapshot:StateSnapshot):boolean;
         restore(records:unknown,options?:{clean?:boolean}):number;dispose():void;
@@ -106,14 +109,30 @@ declare namespace ReactionForge {
     interface GlobalVariableReference<T=unknown> {readonly name:string;readonly registry:GlobalVariableRegistry;readonly variable:VariableBase<T>;readonly value:T;read():T;write(value:T):T}
     class GlobalVariableRegistry implements Iterable<[string,VariableBase]> {
         constructor(name?:string);readonly name:string;readonly size:number;
-        register<T>(name:string,variable:VariableBase<T>):(()=>boolean)&{dispose():boolean};replace<T>(name:string,variable:VariableBase<T>):VariableBase;
+        register<T>(name:string,variable:VariableBase<T>,metadata?:QuantityMetadata):(()=>boolean)&{dispose():boolean};replace<T>(name:string,variable:VariableBase<T>,metadata?:QuantityMetadata):VariableBase;
         remove(name:string,expectedVariable?:VariableBase):boolean;has(name:string):boolean;get<T=unknown>(name:string):VariableBase<T>;
-        read<T=unknown>(name:string):T;write<T>(name:string,value:T):T;reference<T=unknown>(name:string):GlobalVariableReference<T>;
+        getMetadata(name:string):Readonly<QuantityMetadata>;read<T=unknown>(name:string):T;write<T>(name:string,value:T):T;reference<T=unknown>(name:string):GlobalVariableReference<T>;
         clear():void;names():IterableIterator<string>;entries():IterableIterator<[string,VariableBase]>;[Symbol.iterator]():IterableIterator<[string,VariableBase]>;
     }
     const Globals:GlobalVariableRegistry;
     type ExpressionNumericType="number"|"fraction"|"bigNumber";
     type NumericValue=number|FractionBase|BigNumber;
+    class Resource<V extends NumericValue=number> implements SnapshotSource {
+        constructor(name:string,options:{type:TypeDescriptor;initial?:V|number;minimum?:V|number;maximum?:V|number|null;boundsPolicy?:"clamp"|"preserveRatio"|"preserveMissing";rounding?:"nearest"|"floor"|"ceil"|"trunc";regeneration?:{rate:V|number;delay?:number|FractionBase}|null;snapshot?:SnapshotBinding});
+        readonly name:string;readonly amountType:TypeDescriptor;readonly amount:V;readonly min:V;readonly max:V|null;readonly available:DependentVariable<V>;readonly fillRatio:DependentVariable<number|null>;readonly snapshotSources:readonly object[];
+        createSnapshotHelper(id:string):SnapshotHelper;setAmount(value:V|number,options?:{clamp?:boolean;emitEvents?:boolean}):unknown;gain(value:V|number,options?:{emitEvents?:boolean}):unknown;lose(value:V|number,options?:{emitEvents?:boolean}):unknown;canSpend(value:V|number):boolean;trySpend(value:V|number,options?:{emitEvents?:boolean}):unknown|null;setBounds(minimum:V|number,maximum:V|number|null,options?:object):unknown;setMaximum(maximum:V|number|null,options?:object):unknown;setMinimum(minimum:V|number,options?:object):unknown;reset(options?:{emitEvents?:boolean}):unknown;advance(elapsed:number|FractionBase,options?:{emitEvents?:boolean}):unknown;
+    }
+    interface QuantityMetadata {displayName?:string;unit?:string;dimension?:string;description?:string}
+    interface EquationDisplayToken {readonly kind:string;readonly text:string;readonly source:string;readonly position:number;readonly end:number;readonly identifier?:string}
+    interface NumericDomain<V extends NumericValue=NumericValue> {
+        readonly type:TypeDescriptor;readonly exact:boolean;readonly zero:V;readonly one:V;
+        input(value:NumericValue|bigint):FractionBase|BigNumber;from(value:NumericValue|bigint|string):FractionBase|BigNumber;publish(value:FractionBase|BigNumber):V;approximate(value:FractionBase|BigNumber):number;
+        normalize(value:NumericValue|bigint):V;nonnegative(value:NumericValue|bigint):V;
+        add(a:NumericValue,b:NumericValue):V;subtract(a:NumericValue,b:NumericValue):V;multiply(a:NumericValue,b:NumericValue):V;divide(a:NumericValue,b:NumericValue):V;
+        compare(a:NumericValue,b:NumericValue):number;equal(a:NumericValue,b:NumericValue):boolean;min(a:NumericValue,b:NumericValue):V;max(a:NumericValue,b:NumericValue):V;clamp(value:NumericValue,minimum:NumericValue,maximum?:NumericValue|null):V;
+    }
+    const Numeric:{forType<V extends NumericValue=NumericValue>(type:TypeDescriptor):NumericDomain<V>;convert(value:NumericValue|bigint|string,type:TypeDescriptor,options?:{approximate?:boolean;rounding?:"floor"|"ceil"|"nearest"|"trunc"|null}):NumericValue;metadata(value?:QuantityMetadata):Readonly<QuantityMetadata>;assertCompatibleUnits(a?:QuantityMetadata,b?:QuantityMetadata):true;format(value:NumericValue,options?:{unit?:string;decimals?:number;scientific?:boolean}):string};
+
     interface ExpressionNodeBase {readonly position?:number;readonly depth?:number}
     type ExpressionNode=ExpressionNodeBase&(
         {readonly kind:"literal";readonly value:unknown;readonly raw?:string}|
@@ -133,14 +152,15 @@ declare namespace ReactionForge {
     function compileExpression<T=unknown>(sourceOrAst:string|ExpressionNode,options?:ExpressionOptions):CompiledExpression<T>;
     const Expressions:{parse(source:string,options?:ExpressionOptions):ExpressionNode;compile:typeof compileExpression;literal(raw:string,numericType?:ExpressionNumericType):NumericValue;unary(operation:string,value:unknown):unknown;binary(operation:string,left:unknown,right:unknown):unknown;truthy(value:unknown):boolean;getFunction(name:string):((...args:any[])=>unknown)|undefined};
     type EquationValue=NumericValue|boolean;
-    interface EquationParameter {name:string;type?:ExpressionNumericType|"boolean";defaultValue?:EquationValue}
-    interface EquationOptions {type?:ExpressionNumericType|"boolean";numericType?:ExpressionNumericType;globals?:GlobalVariableRegistry;variables?:Record<string,EquationValue|Readable<EquationValue>|(()=>EquationValue)>|ReadonlyMap<string,EquationValue|Readable<EquationValue>|(()=>EquationValue)>;parameters?:readonly(string|EquationParameter)[];constants?:Record<string,EquationValue|string>|ReadonlyMap<string,EquationValue|string>;equations?:Record<string,Equation>|ReadonlyMap<string,Equation>}
+    interface EquationParameter extends QuantityMetadata {name:string;type?:ExpressionNumericType|"boolean";defaultValue?:EquationValue}
+    interface EquationOptions {metadata?:Record<string,string|QuantityMetadata>|ReadonlyMap<string,string|QuantityMetadata>;quantity?:QuantityMetadata;type?:ExpressionNumericType|"boolean";numericType?:ExpressionNumericType;globals?:GlobalVariableRegistry;variables?:Record<string,EquationValue|Readable<EquationValue>|(()=>EquationValue)>|ReadonlyMap<string,EquationValue|Readable<EquationValue>|(()=>EquationValue)>;parameters?:readonly(string|EquationParameter)[];constants?:Record<string,EquationValue|string>|ReadonlyMap<string,EquationValue|string>;equations?:Record<string,Equation>|ReadonlyMap<string,Equation>}
     class Equation<T extends EquationValue=EquationValue> {
         constructor(name:string,source:string,options?:EquationOptions);static create(name:string,source:string,options?:EquationOptions):Equation;
         readonly name:string;readonly source:string;readonly equationString:string;readonly type:ExpressionNumericType|"boolean";readonly numericType:ExpressionNumericType;readonly globals:GlobalVariableRegistry;
         readonly parameterNames:string[];readonly variableNames:string[];readonly globalNames:readonly string[];readonly value:T;readonly treeValue:T;
         evaluate(args?:Record<string,EquationValue>|readonly EquationValue[],overrides?:EquationOptions["variables"]):T;getValue(...args:EquationValue[]):T;getTreeValue(...args:EquationValue[]):T;
         getValueNewVariables(variables:EquationOptions["variables"]|readonly VariableBase[],...args:EquationValue[]):T;getTreeValueNewVariables(variables:EquationOptions["variables"]|readonly VariableBase[],...args:EquationValue[]):T;
+        format(options?:{style?:"text"|"html";operators?:boolean}):string;displayTokens(options?:{operators?:boolean}):readonly EquationDisplayToken[];readonly quantity?:Readonly<QuantityMetadata>;
         toVariable(name?:string,args?:Record<string,EquationValue>|readonly EquationValue[]|(()=>Record<string,EquationValue>|readonly EquationValue[])):DependentVariable<T>;toString():string;
     }
     class NumberEquation extends Equation<number>{}
@@ -279,8 +299,8 @@ declare namespace ReactionForge {
     class ModManifest {constructor(options:ModManifestOptions);readonly id:string;readonly name:string;readonly version:string;static matches(version:string,range:string):boolean}
     class MemoryModStore {}
     class IndexedDBModStore {constructor(name:string,options?:{indexedDB?:IDBFactory});close():Promise<void>}
-    class ModManager {constructor(options?:{store?:MemoryModStore|IndexedDBModStore;versions?:Record<string,string>;loader?:Function;decodeArchive?:Function});static readonly trustNotice:string;static readonly current:unknown;readonly installed:ReactiveMap<string,{manifest:ModManifest;enabled:boolean}>;hasAcknowledgedTrust():Promise<boolean>;acknowledgeTrust():Promise<void>;refresh():Promise<unknown>;install(pkg:object,options?:{enable?:boolean;replace?:boolean}):Promise<ModManifest>;installArchive(bytes:Uint8Array,options?:{enable?:boolean;replace?:boolean}):Promise<ModManifest>;installFrom(provider:ModIoProvider,id:string|number,options?:object):Promise<ModManifest>;setEnabled(id:string,enabled:boolean):Promise<void>;remove(id:string):Promise<void>;loadEnabled():Promise<string[]>;dispose():void}
-    class ModIoProvider {constructor(options:{gameId:number;apiKey:string;fetcher?:typeof fetch;platform?:string});list(options?:{search?:string;offset?:number;limit?:number;signal?:AbortSignal}):Promise<unknown>;download(id:string|number,options?:{version?:string;signal?:AbortSignal}):Promise<Uint8Array>}
+    class ModManager {constructor(options?:{store?:MemoryModStore|IndexedDBModStore;versions?:Record<string,string>;loader?:Function;decodeArchive?:Function});static readonly trustNotice:string;static readonly current:unknown;readonly installed:ReactiveMap<string,{manifest:ModManifest;enabled:boolean}>;hasAcknowledgedTrust():Promise<boolean>;acknowledgeTrust():Promise<void>;refresh():Promise<unknown>;inspect(manifest:ModManifest|object,options?:{enable?:boolean;replace?:boolean}):Readonly<{allowed:boolean;reasons:readonly string[];installedVersion:string|null;availableVersion:string}>;install(pkg:object,options?:{enable?:boolean;replace?:boolean;signal?:AbortSignal}):Promise<ModManifest>;installArchive(bytes:Uint8Array,options?:{enable?:boolean;replace?:boolean;signal?:AbortSignal}):Promise<ModManifest>;installFrom(provider:ModIoProvider,id:string|number,options?:object):Promise<ModManifest>;setEnabled(id:string,enabled:boolean):Promise<void>;remove(id:string):Promise<void>;loadEnabled():Promise<string[]>;dispose():void}
+    class ModIoProvider {constructor(options:{gameId:number;apiKey:string;fetcher?:typeof fetch;platform?:string});list(options?:{search?:string;offset?:number;limit?:number;signal?:AbortSignal}):Promise<unknown>;details(id:number,options?:{signal?:AbortSignal}):Promise<unknown>;files(id:number,options?:{version?:string;signal?:AbortSignal}):Promise<unknown>;download(id:string|number,options?:{version?:string;signal?:AbortSignal;onProgress?:(progress:{received:number;total:number|null})=>void}):Promise<Uint8Array>}
     namespace UI {
         interface ElementOptions {document?:Document;element?:HTMLElement|null;tag?:string;shown?:boolean;scheduler?:RenderScheduler|null;ownsElement?:boolean}
         interface MarkupOptions {key?:(node:Node)=>unknown}

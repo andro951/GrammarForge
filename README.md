@@ -208,3 +208,7 @@ baseline provenance, tested revisions, tradeoffs and limitations. The benchmark
 harness verifies original file blob hashes before running them; the original
 engine is never a production dependency. Timing comparisons are evidence,
 not flaky CI pass/fail thresholds.
+
+## Gameplay foundation dependency update (1.0.1, experimental)
+
+This distribution retains the accepted optimized grammar compiler and ScriptForge VM and pins ReactionForge 0.5.0 at source `28b77510de7f382f0998210e59be72ddda8e4f2c`, bundle SHA-256 `b7b39e72e5b6bbab8973e1768ed3b439d70940d5bd1c57733653c0b85fd5407c`. The 108 Node tests, declaration consumers, packaged browser workshop and reproducible distribution gate validate the shared dependency. Player automation composition is implemented by CDF.Game.GameAutomation using this existing ScriptForge execution path. No parser or VM is duplicated in CDF.

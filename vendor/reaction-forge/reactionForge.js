@@ -1,4 +1,4 @@
-// ReactionForge version: 0.4.0
+// ReactionForge version: 0.5.0
 "use strict";
 
 (() => {
@@ -1251,6 +1251,334 @@
             return Math.hypot(this._x - other._x, this._y - other._y);
         }
     };
+
+    // Finite, allocation-light geometry. Points/vectors use RF's existing Point;
+    // economic Fraction arithmetic is deliberately absent from collision queries.
+    const geometryNumber = (value, name = `Geometry value`) => {
+        if (typeof value !== `number` || !Number.isFinite(value)) throw new TypeError(`${name} must be a finite Number.`);
+        return value;
+    };
+    const geometryPositive = (value, name, zero = true) => {
+        geometryNumber(value, name);
+        if (zero ? value < 0 : value <= 0) throw new RangeError(`${name} must be ${zero ? `nonnegative` : `positive`}.`);
+        return value;
+    };
+    const geometryPoint = value => {
+        if (!value) throw new TypeError(`Expected a finite point.`);
+        geometryNumber(value.x, `Point x`); geometryNumber(value.y, `Point y`);
+        return value;
+    };
+    const geometryEpsilon = options => geometryPositive(options?.tolerance ?? 1e-9, `Geometry tolerance`);
+    const geometryIDCompare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+    const geometryContact = (time, x, y, nx, ny, radius, feature, penetration = 0, initial = false) =>
+        Object.freeze({time, position: new Point(x, y).freeze(), point: new Point(x - nx * radius, y - ny * radius).freeze(),
+            normal: new Point(nx, ny).freeze(), feature, penetration, initial});
+
+    let AABB = class AABB {
+        constructor(minX, minY, maxX, maxY) {
+            [minX, minY, maxX, maxY].forEach(value => geometryNumber(value));
+            if (maxX < minX || maxY < minY || !Number.isFinite(maxX - minX) || !Number.isFinite(maxY - minY))
+                throw new RangeError(`AABB bounds must be ordered and have finite extent.`);
+            this.minX = minX; this.minY = minY; this.maxX = maxX; this.maxY = maxY;
+            Object.freeze(this);
+        }
+        static from(value) { return value instanceof AABB ? value : new AABB(value?.minX, value?.minY, value?.maxX, value?.maxY); }
+        static rectangle(x, y, width, height) {
+            geometryPositive(width, `Rectangle width`); geometryPositive(height, `Rectangle height`);
+            return new AABB(x, y, geometryNumber(x + width), geometryNumber(y + height));
+        }
+        get width() { return this.maxX - this.minX; }
+        get height() { return this.maxY - this.minY; }
+        contains(point, tolerance = 0) {
+            geometryPoint(point); geometryPositive(tolerance, `Tolerance`);
+            return point.x >= this.minX - tolerance && point.x <= this.maxX + tolerance && point.y >= this.minY - tolerance && point.y <= this.maxY + tolerance;
+        }
+        intersects(other, tolerance = 0) {
+            other = AABB.from(other); geometryPositive(tolerance, `Tolerance`);
+            return this.minX <= other.maxX + tolerance && this.maxX >= other.minX - tolerance && this.minY <= other.maxY + tolerance && this.maxY >= other.minY - tolerance;
+        }
+        expanded(amount) {
+            geometryPositive(amount, `Expansion`);
+            return new AABB(this.minX - amount, this.minY - amount, this.maxX + amount, this.maxY + amount);
+        }
+        translated(vector) {
+            geometryPoint(vector);
+            return new AABB(this.minX + vector.x, this.minY + vector.y, this.maxX + vector.x, this.maxY + vector.y);
+        }
+    };
+
+    let Geometry2D = class Geometry2D {
+        static add(a, b) { geometryPoint(a); geometryPoint(b); return new Point(a.x + b.x, a.y + b.y); }
+        static subtract(a, b) { geometryPoint(a); geometryPoint(b); return new Point(a.x - b.x, a.y - b.y); }
+        static scale(a, factor) { geometryPoint(a); geometryNumber(factor); return new Point(a.x * factor, a.y * factor); }
+        static dot(a, b) { geometryPoint(a); geometryPoint(b); return geometryNumber(a.x * b.x + a.y * b.y, `Dot product`); }
+        static length(a) { geometryPoint(a); return Math.hypot(a.x, a.y); }
+        static normalize(a) {
+            geometryPoint(a); const length = Math.hypot(a.x, a.y);
+            if (length === 0) throw new RangeError(`Cannot normalize a zero vector.`);
+            return new Point(a.x / length, a.y / length);
+        }
+        static reflect(velocity, normal) {
+            geometryPoint(velocity); const n = Geometry2D.normalize(normal);
+            const projection = velocity.x * n.x + velocity.y * n.y;
+            return new Point(velocity.x - 2 * projection * n.x, velocity.y - 2 * projection * n.y);
+        }
+        static closestPoint(point, box) {
+            geometryPoint(point); box = AABB.from(box);
+            return new Point(Math.max(box.minX, Math.min(box.maxX, point.x)), Math.max(box.minY, Math.min(box.maxY, point.y)));
+        }
+        static sweptBounds(origin, velocity, radius, maxTime) {
+            geometryPoint(origin); geometryPoint(velocity); geometryPositive(radius, `Radius`); geometryPositive(maxTime, `Maximum time`);
+            const x = geometryNumber(origin.x + velocity.x * maxTime), y = geometryNumber(origin.y + velocity.y * maxTime);
+            return new AABB(Math.min(origin.x, x) - radius, Math.min(origin.y, y) - radius, Math.max(origin.x, x) + radius, Math.max(origin.y, y) + radius);
+        }
+        // A ray uses velocity units per time; a segment is the same query over [0,1].
+        static rayAABB(origin, velocity, box, maxTime, options = {}) {
+            return Geometry2D.sweepCircleAABB(origin, velocity, 0, box, maxTime, options);
+        }
+        static segmentAABB(start, end, box, options = {}) {
+            return Geometry2D.rayAABB(start, Geometry2D.subtract(end, start), box, 1, options);
+        }
+        static sweepCircleCircle(origin, velocity, radius, center, targetRadius, maxTime, options = {}) {
+            geometryPoint(origin); geometryPoint(velocity); geometryPoint(center);
+            geometryPositive(radius, `Radius`); geometryPositive(targetRadius, `Target radius`); geometryPositive(maxTime, `Maximum time`);
+            const eps = geometryEpsilon(options), r = geometryNumber(radius + targetRadius), dx = origin.x - center.x, dy = origin.y - center.y;
+            const distance = Math.hypot(dx, dy), speed = Math.hypot(velocity.x, velocity.y);
+            const nx = distance ? dx / distance : speed ? -velocity.x / speed : 1, ny = distance ? dy / distance : speed ? -velocity.y / speed : 0;
+            const approach = velocity.x * nx + velocity.y * ny;
+            if (distance < r - eps || Math.abs(distance - r) <= eps && (options.initial === `all` || approach < -eps))
+                return geometryContact(0, origin.x, origin.y, nx, ny, radius, `circle`, Math.max(0, r - distance), true);
+            if (speed === 0 || distance <= r + eps) return null;
+            const ux = velocity.x / speed, uy = velocity.y / speed;
+            const projection = dx * ux + dy * uy;
+            if (projection >= 0) return null;
+            // Cross product avoids subtracting two almost-equal squared lengths.
+            const perpendicular = Math.abs(dx * uy - dy * ux);
+            if (perpendicular > r + eps) return null;
+            const offset = Math.sqrt(Math.max(0, (r - Math.min(perpendicular, r)) * (r + Math.min(perpendicular, r))));
+            const distanceToHit = -projection - offset;
+            const time = Math.max(0, distanceToHit / speed);
+            if (time > maxTime + eps / speed) return null;
+            const t = Math.min(time, maxTime), x = origin.x + velocity.x * t, y = origin.y + velocity.y * t;
+            const length = Math.hypot(x - center.x, y - center.y);
+            return geometryContact(t, x, y, length ? (x - center.x) / length : nx, length ? (y - center.y) / length : ny, radius, `circle`);
+        }
+        static sweepCircleAABB(origin, velocity, radius, box, maxTime, options = {}) {
+            geometryPoint(origin); geometryPoint(velocity); geometryPositive(radius, `Radius`); geometryPositive(maxTime, `Maximum time`); box = AABB.from(box);
+            const eps = geometryEpsilon(options), speed = Math.hypot(velocity.x, velocity.y), timeEps = speed ? eps / speed : 0;
+            const closestX = Math.max(box.minX, Math.min(box.maxX, origin.x)), closestY = Math.max(box.minY, Math.min(box.maxY, origin.y));
+            const dx = origin.x - closestX, dy = origin.y - closestY, distance = Math.hypot(dx, dy);
+            let nx, ny, depth;
+            if (distance === 0) {
+                const edges = [[origin.x - box.minX, -1, 0], [box.maxX - origin.x, 1, 0], [origin.y - box.minY, 0, -1], [box.maxY - origin.y, 0, 1]];
+                edges.sort((a, b) => a[0] - b[0]);
+                [depth, nx, ny] = edges[0]; depth += radius;
+            } else { nx = dx / distance; ny = dy / distance; depth = radius - distance; }
+            if (depth > eps || Math.abs(depth) <= eps && (options.initial === `all` || velocity.x * nx + velocity.y * ny < -eps))
+                return geometryContact(0, origin.x, origin.y, nx, ny, radius, `initial`, Math.max(0, depth), true);
+            if (!speed) return null;
+            let best = null;
+            const offer = (time, x, y, normalX, normalY, feature) => {
+                if (time < -timeEps || time > maxTime + timeEps || best && time >= best.time - timeEps) return;
+                if (time <= timeEps && velocity.x * normalX + velocity.y * normalY >= -eps) return;
+                time = Math.max(0, Math.min(maxTime, time));
+                best = geometryContact(time, origin.x + velocity.x * time, origin.y + velocity.y * time, normalX, normalY, radius, feature);
+            };
+            if (velocity.x > 0) {
+                const time = (box.minX - radius - origin.x) / velocity.x, y = origin.y + velocity.y * time;
+                if (y >= box.minY - eps && y <= box.maxY + eps) offer(time, box.minX - radius, y, -1, 0, `left`);
+            } else if (velocity.x < 0) {
+                const time = (box.maxX + radius - origin.x) / velocity.x, y = origin.y + velocity.y * time;
+                if (y >= box.minY - eps && y <= box.maxY + eps) offer(time, box.maxX + radius, y, 1, 0, `right`);
+            }
+            if (velocity.y > 0) {
+                const time = (box.minY - radius - origin.y) / velocity.y, x = origin.x + velocity.x * time;
+                if (x >= box.minX - eps && x <= box.maxX + eps) offer(time, x, box.minY - radius, 0, -1, `top`);
+            } else if (velocity.y < 0) {
+                const time = (box.maxY + radius - origin.y) / velocity.y, x = origin.x + velocity.x * time;
+                if (x >= box.minX - eps && x <= box.maxX + eps) offer(time, x, box.maxY + radius, 0, 1, `bottom`);
+            }
+            if (radius > 0) {
+                for (const [x, y, sx, sy] of [[box.minX, box.minY, -1, -1], [box.maxX, box.minY, 1, -1], [box.minX, box.maxY, -1, 1], [box.maxX, box.maxY, 1, 1]]) {
+                    const hit = Geometry2D.sweepCircleCircle(origin, velocity, radius, {x, y}, 0, maxTime, options);
+                    if (hit && (hit.position.x - x) * sx >= -eps && (hit.position.y - y) * sy >= -eps)
+                        offer(hit.time, hit.position.x, hit.position.y, hit.normal.x, hit.normal.y, `corner`);
+                }
+            }
+            return best;
+        }
+        static sweepAABB(moving, velocity, target, maxTime, options = {}) {
+            moving = AABB.from(moving); target = AABB.from(target); geometryPoint(velocity);
+            const center = new Point(moving.minX + moving.width / 2, moving.minY + moving.height / 2);
+            const expanded = new AABB(target.minX - moving.width / 2, target.minY - moving.height / 2, target.maxX + moving.width / 2, target.maxY + moving.height / 2);
+            const hit = Geometry2D.rayAABB(center, velocity, expanded, maxTime, options);
+            if (!hit) return null;
+            return Object.freeze({...hit, point: new Point(hit.position.x - hit.normal.x * moving.width / 2, hit.position.y - hit.normal.y * moving.height / 2).freeze()});
+        }
+        // Supercover traversal: a corner crossing visits both adjacent cells before
+        // the diagonal cell. The callback may return false to stop the walk.
+        static traverseGrid(origin, velocity, maxTime, cellSize, visit, options = {}) {
+            geometryPoint(origin); geometryPoint(velocity); geometryPositive(maxTime, `Maximum time`); geometryPositive(cellSize, `Cell size`, false);
+            if (typeof visit !== `function`) throw new TypeError(`Grid visitor must be a function.`);
+            const maxCells = options.maxCells ?? 1000000;
+            if (!Number.isSafeInteger(maxCells) || maxCells < 1) throw new RangeError(`Grid traversal limit must be a positive safe integer.`);
+            let x = Math.floor(origin.x / cellSize), y = Math.floor(origin.y / cellSize), count = 0;
+            if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) throw new RangeError(`Grid indices exceed the safe integer range.`);
+            const sx = Math.sign(velocity.x), sy = Math.sign(velocity.y), dx = sx ? cellSize / Math.abs(velocity.x) : Infinity, dy = sy ? cellSize / Math.abs(velocity.y) : Infinity;
+            let tx = sx ? ((x + (sx > 0 ? 1 : 0)) * cellSize - origin.x) / velocity.x : Infinity;
+            let ty = sy ? ((y + (sy > 0 ? 1 : 0)) * cellSize - origin.y) / velocity.y : Infinity;
+            const emit = (xx, yy, time) => {
+                if (++count > maxCells) throw new RangeError(`Grid traversal limit exceeded.`);
+                return visit(xx, yy, Math.max(0, time)) !== false;
+            };
+            if (!emit(x, y, 0)) return count;
+            while (Math.min(tx, ty) <= maxTime && Number.isFinite(Math.min(tx, ty))) {
+                if (tx === ty) {
+                    const time = tx;
+                    if (!emit(x + sx, y, time) || !emit(x, y + sy, time)) break;
+                    x += sx; y += sy; tx += dx; ty += dy;
+                    if (!emit(x, y, time)) break;
+                } else if (tx < ty) {
+                    const time = tx; x += sx; tx += dx; if (!emit(x, y, time)) break;
+                } else {
+                    const time = ty; y += sy; ty += dy; if (!emit(x, y, time)) break;
+                }
+            }
+            return count;
+        }
+    };
+
+    let SpatialHash2D = class SpatialHash2D {
+        constructor({cellSize = 32, maxCellsPerEntry = 4096, maxTraversalCells = 65536} = {}) {
+            this.cellSize = geometryPositive(cellSize, `Cell size`, false);
+            for (const value of [maxCellsPerEntry, maxTraversalCells]) if (!Number.isSafeInteger(value) || value < 1) throw new RangeError(`Spatial index limits must be positive safe integers.`);
+            this.maxCellsPerEntry = maxCellsPerEntry; this.maxTraversalCells = maxTraversalCells;
+            this._entries = new Map(); this._cells = new Map(); this._large = new Set(); this._bounds = null;
+        }
+        get size() { return this._entries.size; }
+        get bounds() { return this.size === 0 ? null : this._bounds; }
+        get(id) { return this._entries.get(id) ?? null; }
+        _range(box) {
+            const values = [Math.floor(box.minX / this.cellSize), Math.floor(box.minY / this.cellSize), Math.floor(box.maxX / this.cellSize), Math.floor(box.maxY / this.cellSize)];
+            if (values.some(value => !Number.isSafeInteger(value))) throw new RangeError(`Spatial indices exceed the safe integer range.`);
+            return values;
+        }
+        set(id, bounds, data = null) {
+            if (typeof id !== `string` || !id.length) throw new TypeError(`Collider ID must be a nonempty string.`);
+            const box = AABB.from(bounds), range = this._range(box), [x0, y0, x1, y1] = range;
+            const combined = this._bounds === null ? box : new AABB(Math.min(box.minX, this._bounds.minX), Math.min(box.minY, this._bounds.minY), Math.max(box.maxX, this._bounds.maxX), Math.max(box.maxY, this._bounds.maxY));
+            this.delete(id);
+            const entry = Object.freeze({id, bounds: box, data}); this._entries.set(id, entry);
+            this._bounds = combined;
+            if ((x1 - x0 + 1) * (y1 - y0 + 1) > this.maxCellsPerEntry) this._large.add(id);
+            else for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+                const key = `${x},${y}`; let cell = this._cells.get(key);
+                if (!cell) this._cells.set(key, cell = new Set()); cell.add(id);
+            }
+            return entry;
+        }
+        delete(id) {
+            const entry = this._entries.get(id); if (!entry) return false;
+            if (!this._large.delete(id)) {
+                const [x0, y0, x1, y1] = this._range(entry.bounds);
+                for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+                    const key = `${x},${y}`, cell = this._cells.get(key);
+                    cell?.delete(id); if (cell?.size === 0) this._cells.delete(key);
+                }
+            }
+            return this._entries.delete(id);
+        }
+        clear() { this._entries.clear(); this._cells.clear(); this._large.clear(); this._bounds = null; }
+        queryAABB(bounds, {filter, metrics = {}} = {}) {
+            const box = AABB.from(bounds), [x0, y0, x1, y1] = this._range(box), ids = new Set();
+            metrics.cellsVisited = 0; metrics.fallback = false;
+            if ((x1 - x0 + 1) * (y1 - y0 + 1) > this.maxTraversalCells) {
+                metrics.fallback = true;
+                for (const [id, entry] of this._entries) if (entry.bounds.intersects(box)) ids.add(id);
+            } else {
+                for (const id of this._large) ids.add(id);
+                for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+                    metrics.cellsVisited++;
+                    for (const id of this._cells.get(`${x},${y}`) ?? []) ids.add(id);
+                }
+            }
+            const result = [...ids].map(id => this._entries.get(id)).filter(entry => entry.bounds.intersects(box) && (!filter || filter(entry)));
+            metrics.candidates = result.length;
+            return result.sort((a, b) => geometryIDCompare(a.id, b.id));
+        }
+        querySweep(origin, velocity, radius, maxTime, {filter, metrics = {}} = {}) {
+            const bounds = Geometry2D.sweptBounds(origin, velocity, radius, maxTime);
+            const lengthInCells = (Math.abs(velocity.x) + Math.abs(velocity.y)) * maxTime / this.cellSize + 4;
+            const halo = Math.ceil(radius / this.cellSize), expandedCells = (halo * 2 + 3) ** 2;
+            if (lengthInCells * expandedCells > this.maxTraversalCells) return this.queryAABB(bounds, {filter, metrics});
+            const ids = new Set(this._large), cells = new Set(); metrics.fallback = false; metrics.cellsVisited = 0;
+            Geometry2D.traverseGrid(origin, velocity, maxTime, this.cellSize, (x, y) => {
+                // The extra neighbor includes exact boundary touches even at r=0.
+                for (let xx = x - halo - 1; xx <= x + halo + 1; xx++) for (let yy = y - halo - 1; yy <= y + halo + 1; yy++) {
+                    const key = `${xx},${yy}`; if (cells.has(key)) continue; cells.add(key); metrics.cellsVisited++;
+                    for (const id of this._cells.get(key) ?? []) ids.add(id);
+                }
+            }, {maxCells: this.maxTraversalCells});
+            const result = [...ids].map(id => this._entries.get(id)).filter(entry => entry.bounds.intersects(bounds) && (!filter || filter(entry)));
+            metrics.candidates = result.length;
+            return result.sort((a, b) => geometryIDCompare(a.id, b.id));
+        }
+        firstCircleContact(origin, velocity, radius, maxTime, options = {}) {
+            geometryPoint(origin); geometryPoint(velocity); geometryPositive(radius, `Radius`); geometryPositive(maxTime, `Maximum time`);
+            const metrics = options.metrics ?? {};
+            const eps = geometryEpsilon(options), speed = Math.hypot(velocity.x, velocity.y), timeEps = eps / Math.max(1, speed);
+            let time = Infinity, contacts = []; metrics.testedColliders = 0; metrics.cellsVisited = 0; metrics.fallback = false; metrics.candidates = 0;
+            if (this._bounds === null || this.size === 0) return null;
+            const tested = new Set(), cells = new Set();
+            const test = id => {
+                if (tested.has(id)) return; tested.add(id);
+                const entry = this._entries.get(id);
+                if (options.filter && !options.filter(entry)) return;
+                metrics.candidates++;
+                metrics.testedColliders++;
+                const hit = options.query ? options.query(entry, Math.min(time + timeEps, maxTime)) : Geometry2D.sweepCircleAABB(origin, velocity, radius, entry.bounds, Math.min(time + timeEps, maxTime), options);
+                if (!hit) return;
+                if (hit.time < time - timeEps) { time = hit.time; contacts = []; }
+                if (Math.abs(hit.time - time) <= timeEps) { time = Math.min(time, hit.time); contacts.push(Object.freeze({...hit, id: entry.id, data: entry.data})); }
+            };
+            for (const id of this._large) test(id);
+            // Clip the center path to the conservative occupied extent before DDA.
+            // Removals need not shrink this cache, so destruction remains O(1).
+            const bounds = this._bounds.expanded(radius + this.cellSize);
+            let start = 0, end = Math.min(time + timeEps, maxTime);
+            for (const axis of [`x`, `y`]) {
+                const lo = axis === `x` ? bounds.minX : bounds.minY, hi = axis === `x` ? bounds.maxX : bounds.maxY;
+                if (velocity[axis] === 0) { if (origin[axis] < lo || origin[axis] > hi) return null; }
+                else {
+                    const a = (lo - origin[axis]) / velocity[axis], b = (hi - origin[axis]) / velocity[axis];
+                    start = Math.max(start, Math.min(a, b)); end = Math.min(end, Math.max(a, b));
+                }
+            }
+            if (start <= end) {
+                const halo = Math.ceil(radius / this.cellSize) + 1;
+                let fallback = false, previousX = null, previousY = null;
+                Geometry2D.traverseGrid({x:origin.x + velocity.x * start,y:origin.y + velocity.y * start}, velocity, end - start, this.cellSize, (x, y, localTime) => {
+                    if (localTime + start > time + timeEps) return false;
+                    if (metrics.cellsVisited + (2 * halo + 1) ** 2 > this.maxTraversalCells) { fallback = true; return false; }
+                    for (let xx = x - halo; xx <= x + halo; xx++) for (let yy = y - halo; yy <= y + halo; yy++) {
+                        // Adjacent DDA halos overlap almost completely. Skip the
+                        // already-visited rectangle before allocating string keys.
+                        if (previousX !== null && Math.abs(xx - previousX) <= halo && Math.abs(yy - previousY) <= halo) continue;
+                        const key = `${xx},${yy}`; if (cells.has(key)) continue; cells.add(key); metrics.cellsVisited++;
+                        for (const id of this._cells.get(key) ?? []) test(id);
+                    }
+                    previousX = x; previousY = y;
+                }, {maxCells:this.maxTraversalCells});
+                if (fallback) {
+                    metrics.fallback = true;
+                    const remaining = Geometry2D.sweptBounds(origin, velocity, radius, Math.min(time + timeEps, maxTime));
+                    for (const [id, entry] of this._entries) if (entry.bounds.intersects(remaining)) test(id);
+                }
+            }
+            return contacts.length ? Object.freeze({time, contacts: Object.freeze(contacts.sort((a, b) => geometryIDCompare(a.id, b.id)))}) : null;
+        }
+    };
+
 
     const variableTypeDescriptors = new WeakMap();
     const createVariableType = (name, normalize) => {
@@ -3900,6 +4228,96 @@
 
         return Object.freeze({ type, exact, from, input, publish, approximate, zero: protectCalculatedValue(from(0)), one: protectCalculatedValue(from(1)) });
     };
+    //A public facade over the same arithmetic used by Resource and level curves.
+    //Values remain RF Number, Fraction/BigFraction or BigNumber values; no wrappers
+    //are retained in gameplay state and no new arithmetic implementation is added.
+    const numericDomains = new Map();
+    const numericMetadata = (metadata = {}) => {
+        if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) throw TypeError("Quantity metadata must be a record.");
+        const result = {};
+        for (const key of ["displayName", "unit", "dimension", "description"]) {
+            if (metadata[key] === undefined) continue;
+            if (typeof metadata[key] !== "string" || !metadata[key].trim()) throw TypeError("Quantity " + key + " must be a nonempty string.");
+            result[key] = metadata[key];
+        }
+        return Object.freeze(result);
+    };
+    const Numeric = Object.freeze({
+        forType(type) {
+            let domain = numericDomains.get(type);
+            if (domain) return domain;
+            const a = createNumericArithmetic(type);
+            const nonnegative = value => {
+                const n = a.input(value);
+                if (n.compareTo(a.zero) < 0) throw RangeError("Quantity must be nonnegative.");
+                return a.publish(n);
+            };
+            domain = Object.freeze({
+                ...a, zero: a.publish(a.zero), one: a.publish(a.one),
+                normalize: value => a.publish(a.input(value)), nonnegative,
+                add: (left, right) => a.publish(a.input(left).add(a.input(right))),
+                subtract: (left, right) => a.publish(a.input(left).subtract(a.input(right))),
+                multiply: (left, right) => a.publish(a.input(left).multiply(a.input(right))),
+                divide: (left, right) => a.publish(a.input(left).divide(a.input(right))),
+                compare: (left, right) => a.input(left).compareTo(a.input(right)),
+                equal: (left, right) => a.input(left).equals(a.input(right)),
+                min: (left, right) => a.publish(a.input(left).compareTo(a.input(right)) <= 0 ? a.input(left) : a.input(right)),
+                max: (left, right) => a.publish(a.input(left).compareTo(a.input(right)) >= 0 ? a.input(left) : a.input(right)),
+                clamp: (value, minimum, maximum = null) => {
+                    const n = a.input(value), low = a.input(minimum), high = maximum === null ? null : a.input(maximum);
+                    if (high !== null && high.compareTo(low) < 0) throw RangeError("Quantity maximum is below minimum.");
+                    return a.publish(n.compareTo(low) < 0 ? low : high !== null && n.compareTo(high) > 0 ? high : n);
+                }
+            });
+            numericDomains.set(type, domain);
+            return domain;
+        },
+        //Cross-domain conversion is explicit. Approximation must be opted into
+        //when leaving exact fractions or when narrowing extended-range values.
+        convert(value, type, { approximate = false, rounding = null } = {}) {
+            const target = this.forType(type);
+            if (rounding !== null && !["floor", "ceil", "nearest", "trunc"].includes(rounding)) throw TypeError("Unknown conversion rounding.");
+            if (type === VariableType.FRACTION) {
+                if (value instanceof BigNumber) {
+                    if (!approximate) throw TypeError("BigNumber to Fraction conversion requires approximate:true.");
+                    value = value.toNumber();
+                }
+                return target.publish(FractionBase.from(value));
+            }
+            if (value instanceof FractionBase) {
+                if (type === VariableType.INTEGER) {
+                    const n = rounding === null ? value : roundResourceInteger(value, rounding);
+                    return createNumericArithmetic(type).publish(n);
+                }
+                if (!approximate && BigInt(value.denominator) !== 1n) throw TypeError("Fraction conversion requires approximate:true.");
+                const number = value.toNumber();
+                if (!Number.isFinite(number)) throw RangeError("Fraction is outside the finite Number conversion range.");
+                if (!approximate && !FractionBase.from(number).equals(value)) throw RangeError("Conversion would lose exact precision.");
+                value = number;
+            }
+            if (value instanceof BigNumber && (type === VariableType.NUMBER || type === VariableType.INTEGER)) value = value.toNumber();
+            if (type === VariableType.INTEGER && rounding !== null) value = Math[rounding === "nearest" ? "round" : rounding](value);
+            return target.normalize(value);
+        },
+        metadata: numericMetadata,
+        assertCompatibleUnits(left = {}, right = {}) {
+            left = numericMetadata(left); right = numericMetadata(right);
+            if (left.unit && right.unit && left.unit !== right.unit || left.dimension && right.dimension && left.dimension !== right.dimension)
+                throw TypeError("Incompatible quantity units.");
+            return true;
+        },
+        format(value, { unit = "", decimals = 2, scientific = false } = {}) {
+            if (typeof unit !== "string") throw TypeError("Unit must be a string.");
+            if (!Number.isSafeInteger(decimals) || decimals < 0 || decimals > 100) throw RangeError("Invalid quantity decimal places.");
+            let text;
+            if (value instanceof BigNumber) text = value.s(decimals, scientific);
+            else if (value instanceof FractionBase) text = value.toString();
+            else if (typeof value === "number" && Number.isFinite(value)) text = String(value);
+            else throw TypeError("Expected an RF numeric value.");
+            return text + (unit ? " " + unit : "");
+        }
+    });
+
 
     //#region Read-only calculations and synchronous mutations
 
@@ -5173,6 +5591,8 @@
             this._revision = 0n;
             this._restoring = false;
             this._disposed = false;
+            this._writeLocks = new Set();
+            this._restoreValidators = new Map();
         }
 
         get size() { return this._groups.size; }
@@ -5188,6 +5608,7 @@
         _assertRegistration() {
             this._assertLive();
             assertOutsideStateTransaction(`Snapshot registration`);
+            if (this._writeLocks?.size) throw new Error(`Snapshot ownership is locked during a durable boundary.`);
             if (this._restoring)
                 throw new Error(`Cannot change registrations while restoring snapshots.`);
         }
@@ -5215,6 +5636,53 @@
         }
         getGroup(id) {
             return this._groups.get(id);
+        }
+        registerRestoreValidator(id, validate) {
+            this._assertRegistration();
+            requireSnapshotId(id); requireOperationFunction(validate, `Snapshot restore validator`);
+            if (this._restoreValidators.has(id)) throw new Error(`Duplicate restore validator: ${id}`);
+            this._restoreValidators.set(id, validate);
+            const dispose = () => {
+                this._assertRegistration();
+                if (this._restoreValidators.get(id) !== validate) return false;
+                return this._restoreValidators.delete(id);
+            };
+            dispose.dispose = dispose;
+            return dispose;
+        }
+        // A host can hold a captured session read-only while its replacement is
+        // durably written. Hooks use the existing source index and rollback path;
+        // no lock checks are added to ordinary unlocked gameplay arithmetic.
+        lockMutations(message = `State is locked during a durable boundary.`) {
+            this._assertLive();
+            assertOutsideStateTransaction(`Snapshot write lock`);
+            if (typeof message !== `string` || !message) throw new TypeError(`A write lock requires a message.`);
+            const hooks = [], sources = new Set(), owners = new Set();
+            for (const group of this._groups.values())
+                for (const list of group._sources.values()) for (const source of list) sources.add(source);
+            const lock = { dispose: null };
+            try {
+                for (const source of sources) {
+                    const owner = source._mutationGuardOwner;
+                    if (owner) {
+                        if (owners.has(owner)) continue;
+                        owners.add(owner);
+                        const previous = owner[instanceMutationGuard];
+                        let active = true;
+                        const guard = () => { if (active) throw new Error(message); if (previous) operationResult(previous()); };
+                        owner[instanceMutationGuard] = guard;
+                        hooks.push(() => { active = false; if (owner[instanceMutationGuard] === guard) owner[instanceMutationGuard] = previous; });
+                    } else hooks.push(onMutation(source, () => { throw new Error(message); }));
+                }
+            } catch (error) { for (const hook of hooks) hook(); throw error; }
+            this._writeLocks.add(lock);
+            lock.dispose = () => {
+                assertOutsideStateTransaction(`Snapshot write unlock`);
+                if (!this._writeLocks.delete(lock)) return false;
+                for (const hook of hooks) hook();
+                return true;
+            };
+            return lock;
         }
         _discardUnpublishedGroup(group) {
             this._assertRegistration();
@@ -5405,6 +5873,7 @@
         //#region Staged restoration
 
         restore(snapshot, { clean = false } = {}) {
+            if (this._writeLocks.size) throw new Error(`Cannot restore state during a durable boundary.`);
             this._assertRegistration();
             if (typeof clean !== `boolean`)
                 throw new TypeError(`clean must be a boolean.`);
@@ -5453,6 +5922,16 @@
                                     entry.helper._apply(entry.value);
                                 }
                             }
+                            // Cross-group ownership, budgets and references can
+                            // only be checked against the complete proposed state.
+                            for (const [id, validate] of this._restoreValidators) {
+                                readOperationCalculation(() => {
+                                    const result = operationResult(validate(this));
+                                    if (result === false || typeof result === `string`)
+                                        throw new Error(typeof result === `string` ? result : `Saved state failed validation: ${id}`);
+                                    return true;
+                                }, VariableType.BOOLEAN);
+                            }
                         }), { record: false });
                     }
                     catch (error) {
@@ -5492,6 +5971,8 @@
             if (this._restoring)
                 throw new Error(`Cannot dispose a snapshot manager while restoring.`);
 
+            for (const lock of [...this._writeLocks]) lock.dispose();
+
             for (const group of this._groups.values()) {
                 group._detach();
             }
@@ -5500,6 +5981,7 @@
             this._dirty.clear();
             this._ready.clear();
             this._pending.clear();
+            this._restoreValidators.clear();
             this._disposed = true;
         };
 
@@ -9530,8 +10012,9 @@
     };
 
     class GlobalVariableRegistration {
-        constructor(variable) {
+        constructor(variable, metadata = {}) {
             this.variable = variable;
+            this.metadata = numericMetadata(metadata);
             Object.freeze(this);
         }
     }
@@ -9580,12 +10063,17 @@
             variable.value = value;
             return variable.value;
         }
-        register(name, variable) {
+        getMetadata(name) {
+            const registration = this._variables.get(requireGlobalIdentifier(name));
+            if (!registration) throw new ReferenceError(`Unresolved global variable '${name}' in '${this.name}'.`);
+            return registration.metadata;
+        }
+        register(name, variable, metadata = {}) {
             requireGlobalIdentifier(name);
             if (!(variable instanceof VariableBase)) throw new TypeError(`Global '${name}' must be an RF variable.`);
             if (this._variables.has(name))
                 throw new Error(`Global variable '${name}' is already registered; use replace explicitly.`);
-            const registration = new GlobalVariableRegistration(variable);
+            const registration = new GlobalVariableRegistration(variable, metadata);
             this._variables.set(name, registration);
             const dispose = () => {
                 if (this._variables.get(name) !== registration) return false;
@@ -9594,12 +10082,11 @@
             dispose.dispose = dispose;
             return dispose;
         }
-        replace(name, variable) {
+        replace(name, variable, metadata = {}) {
             requireGlobalIdentifier(name);
             if (!(variable instanceof VariableBase)) throw new TypeError(`Global '${name}' must be an RF variable.`);
             const previous = this.get(name);
-            if (previous === variable) return previous;
-            this._variables.set(name, new GlobalVariableRegistration(variable));
+            this._variables.set(name, new GlobalVariableRegistration(variable, metadata));
             return previous;
         }
         remove(name, expectedVariable) {
@@ -9686,6 +10173,7 @@
             this._words = seedRandomWords(seed);
             this._revision = new IntegerVariable(`Random.revision`, 0);
             this._revision._collectionRevision = true;
+            this._revision._mutationGuardOwner = this;
             registerSnapshotOption(this, snapshot);
         }
         get state() {
@@ -9820,6 +10308,7 @@
         }
     };
 
+
     //Binary min-heap; cancellation removes by handle in O(log n), not by scanning.
     const compareTimelineEvents = (left, right) => left.time.compareTo(right.time) || left.priority - right.priority || (left.order < right.order ? -1 : left.order > right.order ? 1 : 0);
 
@@ -9829,6 +10318,7 @@
             this._time = new FractionVariable(`Timeline.timeState`, operationTime(time));
             this._queueRevision = new IntegerVariable(`Timeline.queueRevision`, 0);
             this._queueRevision._collectionRevision = true;
+            this._queueRevision._mutationGuardOwner = this;
             this._handlers = new Map(Object.entries(handlers));
             for (const [name, callback] of this._handlers) {
                 requireSnapshotId(name);
@@ -9836,6 +10326,7 @@
             }
             this._heap = [];
             this._entries = new Map();
+            this._orders = new Map();
             this._failed = new Map();
             this._order = 0n;
             this._running = false;
@@ -9863,7 +10354,10 @@
 
                         return { time: entry.time, priority: entry.priority, order: entry.order, name: entry.named.name, payload: entry.named.payload, failurePolicy: entry.failurePolicy };
                     };
-                    return { time: this.now, order: this._order, events: this._heap.map(capture), failed: [...this._failed.values()].map(row => ({ event: capture(row.entry), error: row.error, uncertain: row.uncertain })) };
+                    // Heap layout is an implementation detail and may differ after
+                    // restoration. Canonical event order makes equivalent captures
+                    // and first-divergence replay independent of heap shape.
+                    return { time: this.now, order: this._order, events: [...this._heap].sort(compareTimelineEvents).map(capture), failed: [...this._failed.values()].map(row => ({ event: capture(row.entry), error: row.error, uncertain: row.uncertain })) };
                 },
                 prepare: value => {
                     requireSnapshotFields(value, [`time`, `order`, `events`, `failed`]);
@@ -9921,11 +10415,13 @@
             this._heap = [...entries];
             this._failed = new Map(failed.map(row => [row.entry.order, row]));
             this._entries = new Map();
+            this._orders = new Map();
             this._order = order;
             for (let index = 0; index < this._heap.length; index++) {
                 const entry = this._heap[index];
                 entry.index = index;
                 this._entries.set(entry.handle, entry);
+                this._orders.set(entry.order, entry);
             }
 
             this._queueChanged();
@@ -9934,6 +10430,35 @@
         get size() { this._queueRevision.value; return this._heap.length; }
         get nextTime() { this._queueRevision.value; return this._heap[0]?.time ?? null; }
         get isDisposed() { return this._disposed; }
+        // Components register their durable handlers before restoring their saved
+        // events. This is configuration, never a mutation inside a game command.
+        registerHandler(name, callback) {
+            this._assertLive();
+            assertOutsideStateTransaction(`Timeline handler registration`);
+            requireSnapshotId(name);
+            requireOperationFunction(callback, `Named timeline handler`);
+            if (this._handlers.has(name)) throw new Error(`Duplicate timeline handler: ${name}`);
+            this._handlers.set(name, callback);
+            const dispose = () => {
+                assertOperationMutation();
+                assertOutsideStateTransaction(`Timeline handler disposal`);
+                if (this._handlers.get(name) !== callback) return false;
+                if (!this._disposed && (this._heap.some(entry => entry.named?.name === name) || [...this._failed.values()].some(row => row.entry.named?.name === name)))
+                    throw new Error(`Cannot remove a timeline handler with pending or failed events: ${name}`);
+                return this._handlers.delete(name);
+            };
+            dispose.dispose = dispose;
+            return dispose;
+        }
+        handleForOrder(order) {
+            if (typeof order !== `bigint`) throw new TypeError(`Timeline event order must be a bigint.`);
+            this._queueRevision.value;
+            return this._orders.get(order)?.handle ?? null;
+        }
+        cancelOrder(order) {
+            const handle = this.handleForOrder(order);
+            return handle === null ? false : this.cancel(handle);
+        }
         _assertLive() {
             assertOperationMutation();
             if (this._disposed)
@@ -9980,6 +10505,7 @@
             const index = entry.index;
             const last = this._heap.pop();
             this._entries.delete(entry.handle);
+            this._orders.delete(entry.order);
             entry.index = -1;
             if (last === entry) {
                 this._queueChanged();
@@ -10026,17 +10552,19 @@
 
             requireOperationFunction(callback, `Timeline event`);
             assertInstanceMutation(this);
-            const entry = this._createEntry(due, callback, priority, ++this._order, named, failurePolicy);
-            this._insert(entry);
+            const entry = this._createEntry(due, callback, priority, this._order + 1n, named, failurePolicy);
+            this._insert(entry, this._order);
             return entry.handle;
         }
-        _insert(entry) {
+        _insert(entry, previousOrder = undefined) {
             if (needsStateJournal(this)) {
-                recordStateChange(this, () => this._remove(entry), () => this._insert(entry), { kind: `timelineInsert`, source: this, order: entry.order });
+                recordStateChange(this, () => { this._remove(entry); if (previousOrder !== undefined) this._order = previousOrder; }, () => this._insert(entry, previousOrder), { kind: `timelineInsert`, source: this, order: entry.order });
             }
 
+            if (previousOrder !== undefined) this._order = entry.order;
             entry.index = this._heap.length;
             this._entries.set(entry.handle, entry);
+            this._orders.set(entry.order, entry);
             this._heap.push(entry);
             this._up(entry.index);
             this._queueChanged();
@@ -10046,6 +10574,8 @@
             const handle = Object.freeze({
                 time: due,
                 order,
+                name: named?.name ?? null,
+                payload: named?.payload,
                 get pending() { return entry.index !== -1; },
                 cancel: () => this.cancel(handle),
                 dispose: () => this.cancel(handle)
@@ -10110,10 +10640,13 @@
             this._queueChanged();
             return true;
         }
-        advanceTo(time) {
+        advanceTo(time, { maxEvents = this._limit, yieldOnLimit = false, shouldYield = null } = {}) {
             this._assertLive();
             assertOutsideStateTransaction(`Timeline advancement`);
             const target = operationTime(time);
+            requireOperationLimit(maxEvents);
+            if (typeof yieldOnLimit !== `boolean` || shouldYield !== null && typeof shouldYield !== `function`)
+                throw new TypeError(`Invalid timeline advancement options.`);
             if (this._running || target.compareTo(this.now) < 0)
                 throw new Error(`Cannot recursively advance or move a timeline backwards.`);
 
@@ -10125,8 +10658,11 @@
             let count = 0;
             try {
                 while (this._heap.length && this._heap[0].time.compareTo(target) <= 0) {
-                    if (count === this._limit)
+                    if (shouldYield !== null && readOperationCalculation(shouldYield, VariableType.BOOLEAN)) return count;
+                    if (count === maxEvents) {
+                        if (yieldOnLimit) return count;
                         throw new RangeError(`Timeline event limit reached; later events remain pending.`);
+                    }
 
                     const entry = this._heap[0];
                     const execute = () => {
@@ -10171,8 +10707,8 @@
                 this._running = false;
             }
         }
-        advance(elapsed) {
-            return this.advanceTo(this.now.add(operationTime(elapsed)));
+        advance(elapsed, options) {
+            return this.advanceTo(this.now.add(operationTime(elapsed)), options);
         }
         advanceNext() {
             this._assertLive();
@@ -10194,6 +10730,7 @@
 
             this._heap.length = 0;
             this._entries.clear();
+            this._orders.clear();
             this._failed.clear();
             this._queueChanged();
         }
@@ -10211,6 +10748,7 @@
             this._disposed = true;
         };
     };
+
 
     //#region Resource arithmetic
 
@@ -11470,7 +12008,16 @@
             this.installed.replace(records.map(r=>[r.manifest.id,Object.freeze({manifest:new ModManifest(r.manifest),enabled:r.enabled,provider:r.provider})]));
             return records;
         }
-        async install(pkg,{enable=false,replace=false}={}){
+        inspect(manifest,{enable=true,replace=true}={}){
+            manifest=manifest instanceof ModManifest?manifest:new ModManifest(manifest);
+            const current=[...this.installed.values()].map(record=>({manifest:record.manifest,enabled:record.enabled}));
+            const existing=current.find(record=>record.manifest.id===manifest.id),reasons=[];
+            if(existing&&!replace)reasons.push("Mod already installed: "+manifest.id);
+            try{orderModPackages([...current.filter(record=>record.manifest.id!==manifest.id),{manifest,enabled:enable}],this.versions);}catch(error){reasons.push(error.message);}
+            return Object.freeze({allowed:reasons.length===0,reasons:Object.freeze(reasons),installedVersion:existing?.manifest.version??null,availableVersion:manifest.version});
+        }
+        async install(pkg,{enable=false,replace=false,signal}={}){
+            signal?.throwIfAborted();
             if(!await this.hasAcknowledgedTrust())throw new Error(modTrustNotice);
             const record=prepareModPackage(pkg);
             const records=await this.store.list();
@@ -11478,7 +12025,10 @@
             record.enabled=enable;
             const next=records.filter(r=>r.manifest.id!==record.manifest.id);
             next.push(record);
-            if(enable)orderModPackages(next,this.versions);
+            // Updating a package must not break already enabled dependents, even
+            // when the caller elects to leave the replacement disabled.
+            orderModPackages(next,this.versions);
+            signal?.throwIfAborted();
             await this.store.put(record);await this.refresh();
             return new ModManifest(record.manifest);
         }
@@ -11490,9 +12040,11 @@
             const manifest=JSON.parse(await modText(map.get("manifest.json")));
             return this.install({manifest,files:map,provider:options.provider??null},options);
         }
-        async installFrom(provider,id,{version,enable=false,replace=false,signal}={}){
-            const bytes=await provider.download(id,{version,signal});
-            return this.installArchive(bytes,{provider:{name:provider.name,id,version:version??null},enable,replace});
+        async installFrom(provider,id,{version,enable,replace=false,signal,onProgress}={}){
+            const previous=[...this.installed.values()].find(record=>record.provider?.name===provider.name&&record.provider?.id===id);
+            const bytes=await provider.download(id,{version,signal,onProgress});
+            signal?.throwIfAborted();
+            return this.installArchive(bytes,{provider:{name:provider.name,id,version:version??null},enable:enable??previous?.enabled??false,replace,signal});
         }
         async setEnabled(id,enabled){
             const records=await this.store.list(),record=records.find(r=>r.manifest.id===id);
@@ -11579,17 +12131,25 @@
             return response.json();
         }
         list({search,offset=0,limit=30,signal}={}){
+            if (!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>100)
+                throw new RangeError("Catalogue pagination requires a nonnegative offset and a limit from 1 to 100.");
             return this._json("/mods",{_q:search,_offset:offset,_limit:limit},signal);
+        }
+        details(id,{signal}={}){
+            if(!Number.isSafeInteger(id)||id<1)throw new TypeError("Invalid mod.io ID.");
+            return this._json("/mods/"+id,{},signal);
         }
         files(id,{version,signal}={}){
             if(!Number.isSafeInteger(id)||id<1)throw new TypeError("Invalid mod.io ID.");
             return this._json("/mods/"+id+"/files",{version,_limit:100},signal);
         }
-        async download(id,{version,signal}={}){
+        async download(id,{version,signal,onProgress=null}={}){
             if(!Number.isSafeInteger(id)||id<1)throw new TypeError("Invalid mod.io ID.");
+            if(onProgress!==null&&typeof onProgress!=="function")throw new TypeError("Download progress must be a callback.");
+            signal?.throwIfAborted();
             let file;
             if(version===undefined){
-                const mod=await this._json("/mods/"+id,{},signal);
+                const mod=await this.details(id,{signal});
                 file=mod.modfile;
             }else{
                 const result=await this.files(id,{version,signal});
@@ -11601,7 +12161,19 @@
             //Do not attach the public API key or any credential to the asset request.
             const response=await this.fetcher(url,{signal});
             if(!response.ok)throw new Error("mod.io download failed: "+response.status);
-            const bytes=new Uint8Array(await response.arrayBuffer());
+            const total=Number.isSafeInteger(file.filesize)&&file.filesize>=0?file.filesize:null;
+            let bytes;
+            if(onProgress&&response.body?.getReader){
+                const reader=response.body.getReader(),chunks=[];let received=0;
+                try{
+                    onProgress({received,total});
+                    while(true){signal?.throwIfAborted();const part=await reader.read();if(part.done)break;chunks.push(part.value);received+=part.value.length;
+                        if(total!==null&&received>total)throw new Error("Downloaded mod file exceeds its advertised length.");
+                        onProgress({received,total});}
+                    bytes=new Uint8Array(received);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+                }catch(error){await reader.cancel(error).catch(()=>{});throw error;}finally{reader.releaseLock();}
+            }else{bytes=new Uint8Array(await response.arrayBuffer());onProgress?.({received:bytes.length,total});}
+            signal?.throwIfAborted();
             if(Number.isSafeInteger(file.filesize)&&file.filesize!==bytes.length)throw new Error("Downloaded mod file has an unexpected length.");
             return bytes;
         }
@@ -13279,6 +13851,8 @@
                 constants = {},
                 equations = {},
                 globals = Globals,
+                metadata,
+                quantity,
             } = {},
         ) {
             if (typeof name !== `string` || !name.trim()) throw new TypeError(`Equation name must be a nonempty string.`);
@@ -13289,6 +13863,8 @@
             if (!Array.isArray(parameters))
                 throw new TypeError(`Equation parameters must be an array of names or descriptors.`);
             Object.assign(this, { name, source, equationString: source, type, numericType, globals });
+            if (metadata !== undefined) this._displayMetadata = new Map(expressionEntries(metadata, `Equation display metadata`).map(([key, value]) => [key, numericMetadata(typeof value === `string` ? { displayName: value } : value)]));
+            if (quantity !== undefined) this.quantity = numericMetadata(quantity);
             this._variables = new Map();
             this._parameters = parameters.length ? new Array(parameters.length) : equationEmptyParameters;
             //Constants only participate in lowering; retaining their construction
@@ -13363,6 +13939,7 @@
                     throw new TypeError(`Unknown parameter type '${descriptor.type}'.`);
                 this._parameters[parameterIndex++] = Object.freeze({
                         name: descriptor.name,
+                        ...(descriptor.displayName !== undefined || descriptor.unit !== undefined ? numericMetadata(descriptor) : {}),
                         type: descriptor.type,
                         hasDefault: Object.hasOwn(descriptor, `defaultValue`),
                         defaultValue: Object.hasOwn(descriptor, `defaultValue`)
@@ -13433,6 +14010,41 @@
         }
         toString() {
             return `${this.name}(${this.parameterNames.join(`, `)}) = ${this.source}`;
+        }
+        _displayName(key) {
+            const explicit = this._displayMetadata?.get(key);
+            if (globalIdentifierPattern.test(key)) {
+                if (this.globals.has(key)) {
+                    const metadata = this.globals.getMetadata(key), variable = this.globals.get(key);
+                    return metadata.displayName ?? variable.displayName ?? variable.name ?? equationReadableName(key);
+                }
+                return equationReadableName(key);
+            }
+            const parameter = this._parameters.find(p => p.name === key);
+            const binding = this._variables.get(key);
+            return explicit?.displayName ?? parameter?.displayName ?? binding?.displayName ?? binding?.name ?? equationReadableName(key);
+        }
+        displayTokens({ operators = true } = {}) {
+            const tokens = new ExpressionParser(this.source, { name: this.name, numericType: this.numericType, errorClass: EquationError }).tokens;
+            return Object.freeze(tokens.filter(t => t.kind !== `end`).map((token, index) => {
+                const identifier = token.kind === `name` && tokens[index + 1]?.text !== `(` && ![`pi`, `π`, `e`, `true`, `false`].includes(token.text);
+                return Object.freeze({ ...token, source: token.text,
+                    text: identifier ? this._displayName(token.text) : operators ? equationDisplayOperators[token.text] ?? token.text : token.text,
+                    ...(identifier ? { identifier: token.text } : {}) });
+            }));
+        }
+        format({ style = `text`, operators = true } = {}) {
+            if (![`text`, `html`].includes(style)) throw TypeError(`Equation display style must be text or html.`);
+            if (style === `html`) {
+                const tree = Expressions.parse(this.source, { name: this.name, numericType: this.numericType, errorClass: EquationError });
+                return `<span class="rf-equation">${equationDisplayHtml(tree, key => this._displayName(key), operators)}</span>`;
+            }
+            let result = ``, position = 0;
+            for (const token of this.displayTokens({ operators })) {
+                result += this.source.slice(position, token.position) + token.text;
+                position = token.end;
+            }
+            return result + this.source.slice(position);
         }
         _evaluate(args = {}, overrides, stack, ownedArguments = false) {
             if (stack?.includes(this)) throw new EquationError(`Circular subequation call.`, this.source, 0, this.name);
@@ -13551,6 +14163,28 @@
             super(name, source, { ...options, type: `boolean` });
         }
     };
+
+
+    const equationDisplayOperators = Object.freeze({ "*": "×", "/": "÷", "-": "−", "<=": "≤", ">=": "≥", "!=": "≠", "!==": "≠", "&&": "∧", "||": "∨" });
+    const equationReadableName = name => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").replace(/[_$]+/g, " ").replace(/^./, c => c.toUpperCase());
+    const equationEscapeHtml = text => String(text).replace(/[&<>"']/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]));
+    //HTML rendering uses the existing parser, with explicit grouping at every
+    //operator. Only a requested presentation allocates the tree; evaluation does
+    //not retain an AST or call the formatter.
+    function equationDisplayHtml(node, label, operators, callee = false) {
+        const render = value => equationDisplayHtml(value, label, operators);
+        const escape = equationEscapeHtml;
+        if (node.kind === "literal") return escape(node.raw ?? String(node.value));
+        if (node.kind === "reference") return escape(callee || ["pi", "π", "e"].includes(node.name) ? node.name : label(node.name));
+        if (node.kind === "unary") return `(${escape(operators ? equationDisplayOperators[node.operation] ?? node.operation : node.operation)}${render(node.child)})`;
+        if (node.kind === "binary") {
+            if (node.operation === "^" || node.operation === "**") return `(${render(node.left)})<sup>${render(node.right)}</sup>`;
+            return `(${render(node.left)} ${escape(operators ? equationDisplayOperators[node.operation] ?? node.operation : node.operation)} ${render(node.right)})`;
+        }
+        if (node.kind === "conditional") return `(${render(node.condition)} ? ${render(node.whenTrue)} : ${render(node.whenFalse)})`;
+        if (node.kind === "call") return `${equationDisplayHtml(node.callee, label, operators, true)}(${node.args.map(render).join(", ")})`;
+        throw TypeError("Unsupported equation display node: " + node.kind);
+    }
 
 
     //#region Linked containers
@@ -18439,6 +19073,10 @@
         BigFraction: { enumerable: true, get: () => BigFraction, set: value => { BigFraction = value; } },
         Color: { enumerable: true, get: () => Color, set: value => { Color = value; } },
         Point: { enumerable: true, get: () => Point, set: value => { Point = value; } },
+        Geometry2D: { enumerable: true, get: () => Geometry2D, set: value => { Geometry2D = value; } },
+        AABB: { enumerable: true, get: () => AABB, set: value => { AABB = value; } },
+        SpatialHash2D: { enumerable: true, get: () => SpatialHash2D, set: value => { SpatialHash2D = value; } },
+        Numeric: { enumerable: true, get: () => Numeric, set: value => { Numeric = value; } },
         EquationError: { enumerable: true, get: () => EquationError, set: value => { EquationError = value; } },
         Equation: { enumerable: true, get: () => Equation, set: value => { Equation = value; } },
         NumberEquation: { enumerable: true, get: () => NumberEquation, set: value => { NumberEquation = value; } },
@@ -18544,5 +19182,5 @@
         compileExpression: { enumerable: true, value: compileExpression }
     });
 
-    Object.defineProperty(ReactionForge, "version", { enumerable: true, value: "0.4.0" });
+    Object.defineProperty(ReactionForge, "version", { enumerable: true, value: "0.5.0" });
 })();
