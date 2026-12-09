@@ -1,0 +1,4 @@
+{
+  "files": ["errors.js", "lexer.js", "compiler.js", "parser.js", "grammar.js"],
+  "exports": ["GrammarError", "TokenDefinition", "Lexer", "RuleFunctionDefinition", "Grammar"]
+}

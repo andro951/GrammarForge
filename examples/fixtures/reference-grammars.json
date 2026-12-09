@@ -1,0 +1,922 @@
+{
+  "reference": {
+    "repository": "andro951/GrammarForgeTesting",
+    "revision": "93050f52ae509511b6112c2878e7bd9dcf42b27d"
+  },
+  "fixtures": [
+    {
+      "name": "zon",
+      "grammar": "\nstmt_list   : (GO+ (stmt STOP))+\n            | (stmt STOP)+\n            | (stmt)*\nstmt {stmt} : LET var EQUALS exp SEMI {declare}\n            | LET var SEMI {declare no_value}\n            | var EQUALS exp SEMI {assign}\n            | PRINT LPAREN (exp)?? RPAREN SEMI {print}\n            | WHILE LPAREN exp RPAREN stmt {while}\n            | FOREACH LPAREN var IN exp RPAREN stmt {foreach}\n            | IF LPAREN exp RPAREN stmt (ELSE stmt)? {if}\n            | exp QUESTION stmt COLON stmt {if}\n            | block\n            | BREAK SEMI {break}\n            | CONTINUE SEMI {continue}\n            | RETURN exp? SEMI {return}\n            | var LPAREN var... RPAREN block {func_declare}\n            | stmt_exp SEMI\nblock {block}      : LBRACE stmt_list RBRACE\nexp {exp}   : ternary\nternary     : exp_or (QUESTION exp COLON exp)? {ternary}\nexp_or      : exp_and (op_or exp_and)*\nexp_and     : exp_cmp (op_and exp_cmp)*\nexp_cmp     : exp_add (op_cmp exp_add)*\nexp_add     : exp_mul (op_add exp_mul)*\nexp_mul     : exp_unary (op_mul exp_unary)*\nexp_unary   : op_unary exp_unary\n            | exp_pow\nexp_pow     : exp_atom (op_pow exp_pow)? //right associative\nexp_atom    : stmt_exp\n            | arr\n            | num\n            | par\n            | BOOL\n            | (@* (var ~?)) {get}\narr         : LBRACKET exp...<GO> RBRACKET\nstmt_exp {stmt_exp} : var LPAREN exp... RPAREN {func_call}\n            | var PP {post_inc}\n            | var MM {post_dec}\n            | PP var {pre_inc}\n            | MM var {pre_dec}\nop_or       : OR {||}\nop_and      : AND {&&}\nop_cmp      : EQ {==} | NEQ {!=} | LT {<} | LTE {<=} | GT {>} | GTE {>=}\nop_add      : ADD {+} | SUB {-}\nop_mul      : MUL {*} | DIV {/} | MOD {%}\nop_unary    : SUB {-#} | NOT {!} | ADD {+#}\nop_pow      : POW {^}\nnum         : FLOAT | INT\npar         : LPAREN exp RPAREN {par}\nvar {var}   : NAME\nCOMMENT_H   : /#.*$/m (IGNORE)\nCOMMENT_S   : /\\/\\/.*$/m (IGNORE)\nCOMMENT_B   : /\\/\\*[\\s\\S]*?\\*\\// (IGNORE)\nLPAREN      : /\\(/\nRPAREN      : /\\)/\nLBRACE      : /\\{/\nRBRACE      : /\\}/\nLBRACKET    : /\\[/\nRBRACKET    : /\\]/\nIF          : /if/\nELSE        : /else/\nWHILE       : /while/\nFOREACH     : /foreach/\nIN          : /in/\nLET         : /let/\nPRINT       : /print/\nBREAK       : /break/\nCONTINUE    : /continue/\nRETURN      : /return/\nSTOP        : /stop/\nGO          : /go/\nSEMI        : /;/\nOR          : /\\|\\|/\nAND         : /&&/\nEQ          : /==/\nNEQ         : /!=/\nLTE         : /<=/\nGTE         : />=/\nLT          : /</\nGT          : />/\nEQUALS      : /=/\nPP          : /\\+\\+/\nMM          : /--/\nADD         : /\\+/\nSUB         : /-/\nMUL         : /\\*/\nDIV         : /\\//\nPOW         : /\\^/\nNOT         : /!/\nMOD         : /%/\nQUESTION    : /\\?/\nCOLON       : /:/\nBOOL        : /(?:true|false)/ (bool)\nNAME        : /[A-Za-z_][A-Za-z0-9_]*/ (KEEP)\nFLOAT       : /(?:\\d+\\.\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?/ (float)\nINT         : /(?:0[bB][01]+|0[oO][0-7]+|0[xX][0-9A-Fa-f]+|\\d+)/ (int)\n",
+      "functions": [
+        {
+          "ruleName": "arr",
+          "expressionString": "LBRACKET exp...<GO> RBRACKET",
+          "source": "(arr) => {\n            return arr.map(item => item.exec());\n        }"
+        }
+      ],
+      "programs": [
+        {
+          "source": "\nprint(3);\n",
+          "expected": [
+            3
+          ]
+        },
+        {
+          "source": "\nprint();\n",
+          "expected": [
+            ""
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nprint(a);\n",
+          "expected": [
+            3
+          ]
+        },
+        {
+          "source": "\n{\n    let a = 3;\n    print(a);\n}\n{\n    let a = 5;\n    print(a);\n}\n",
+          "expected": [
+            3,
+            5
+          ]
+        },
+        {
+          "source": "\nprint(3 * 2);\n",
+          "expected": [
+            6
+          ]
+        },
+        {
+          "source": "\nlet a = (1 + 2) * 3;\nprint(a);\n",
+          "expected": [
+            9
+          ]
+        },
+        {
+          "source": "\nlet a = (1 + 2) * 3;\nprint(-a);\n",
+          "expected": [
+            -9
+          ]
+        },
+        {
+          "source": "\n# Calculate the result of an expression\nlet a = 3;\nlet x = 5.25e1 + a * (- 2 + - - - 8)^2;   \n\n// This is a comment\n/*\nThis is a block comment.\nWith multiple lines\n*/\nprint(x);\n",
+          "expected": [
+            352.5
+          ]
+        },
+        {
+          "source": "\nlet a = 4;\nwhile (a > 0) {\n    print(a);\n    a = a - 1;\n}\n",
+          "expected": [
+            4,
+            3,
+            2,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nwhile (a != 1) {\n    let b = 4;\n    while (b != 1) {\n        print(a * b);//12,9,6,3,8,6,4,2,4,3,2,1\n        b = b - 1;\n    }\n\n    a = a - 1;\n}\n",
+          "expected": [
+            12,
+            9,
+            6,
+            8,
+            6,
+            4
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nif (a == 5) {\n    print(5);\n}\n\nprint(1);\n",
+          "expected": [
+            5,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nif (a == 5) {\n    print(5);\n}\n\nprint(1);\n",
+          "expected": [
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nif (a == 5) {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+          "expected": [
+            5,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nif (a == 5) {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+          "expected": [
+            2,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 6;\nwhile (a > 0) {\n    a = a - 1;\n    if (a == 1)\n        continue;\n\n    print(a);\n}\n",
+          "expected": [
+            5,
+            4,
+            3,
+            2,
+            0
+          ]
+        },
+        {
+          "source": "\nlet a = 6;\nwhile (a > 0) {\n    let b = a % 2;\n    a = a - 1;\n    if (b == 1)\n        continue;\n\n    print(a);\n}\n",
+          "expected": [
+            5,
+            3,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nwhile (1) {\n    print(a);\n    a = a - 1;\n    if (a < 3)\n        break;\n}\n",
+          "expected": [
+            5,
+            4,
+            3
+          ]
+        },
+        {
+          "source": "\nwhile (true) {\n    print(1);\n    break;\n}\n",
+          "expected": [
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nlet b = 10;\nlet c = 3;\nprint(a - b + c);\n",
+          "expected": [
+            -2
+          ]
+        },
+        {
+          "source": "\nlet a = 2;\nlet b = 3;\nlet c = 5;\nprint(a ^ b ^ c);\n",
+          "expected": [
+            1.4134776518227075e+73
+          ]
+        },
+        {
+          "source": "\nadd(a, b) {\n    return a + b;\n}\n\nprint(add(3, 4));\n",
+          "expected": [
+            7
+          ]
+        },
+        {
+          "source": "\nlet a;\nif (true) {\n    a = 5;\n}\nelse {\n    a = 10;\n}\n\nprint(a);\n",
+          "expected": [
+            5
+          ]
+        },
+        {
+          "source": "\ntest() {\n    print(3);\n}\n\ntest();\n",
+          "expected": [
+            3
+          ]
+        },
+        {
+          "source": "\ntest(v) {\n    print(v);\n}\n\ntest(3);\n",
+          "expected": [
+            3
+          ]
+        },
+        {
+          "source": "\nprint(2);\ntest() {\n    let a = 3;\n    test2();\n    print(a);\n    return;\n}\n\ntest2() {\n    let a = 2;\n    print(a);\n    return;\n}\n\ntest();\nprint(1);\n",
+          "expected": [
+            2,
+            2,
+            3,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = [ 1 go 2 go 3 go 4 go 5 ];\nforeach (item in a) {\n    print(item);\n}\n",
+          "expected": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        },
+        {
+          "source": "\nlet a = [ 5 ];\nforeach (item in a) {\n    print(item);\n}\n",
+          "expected": [
+            5
+          ]
+        },
+        {
+          "source": "\nlet a = [  ];\nforeach (item in a) {\n    print(item);\n}\n",
+          "expected": []
+        },
+        {
+          "source": "\nforeach (num in [10 go 20 go 30]) {\n    print(num);\n}\n",
+          "expected": [
+            10,
+            20,
+            30
+          ]
+        },
+        {
+          "source": "\nprint(42);\nreturn;\nprint(5);\n",
+          "expected": [
+            42
+          ]
+        },
+        {
+          "source": "\nprint();\n",
+          "expected": [
+            ""
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\n",
+          "expected": []
+        },
+        {
+          "source": "\nprint(5);\n",
+          "expected": [
+            5
+          ]
+        },
+        {
+          "source": "\ngogogogo print(5); stop\n",
+          "expected": [
+            5
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nprint(@@@a~);\n",
+          "expected": [
+            5
+          ]
+        },
+        {
+          "source": "\nprint(1 + 2);\n",
+          "expected": [
+            3
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\na = 2 + 4;\nprint(a);\n",
+          "expected": [
+            6
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\na = a + 2;\nprint(a);\n",
+          "expected": [
+            7
+          ]
+        },
+        {
+          "source": "\nlet a = 5; stop\nprint(@a); stop\n",
+          "expected": [
+            5
+          ]
+        },
+        {
+          "source": "\nprint(5); stop\n",
+          "expected": [
+            5
+          ]
+        },
+        {
+          "source": "\nlet a = 2; let b = 3;\nif (a < b)\n    return;\n\nprint(1);\n",
+          "expected": []
+        },
+        {
+          "source": "\nlet a = 1;\nif (a < 2) {\n    print(1);\n}\nelse if (a < 3) {\n    print(2);\n}\nelse {\n    print(3);\n}\n",
+          "expected": [
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 2;\nif (a < 2) {\n    print(1);\n}\nelse if (a < 3) {\n    print(2);\n}\nelse {\n    print(3);\n}\n",
+          "expected": [
+            2
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nif (a < 2) {\n    print(1);\n}\nelse if (a < 3) {\n    print(2);\n}\nelse {\n    print(3);\n}\n",
+          "expected": [
+            3
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nif (a < 2) {\n    print(1);\n}\nelse if (a < 3) {\n    print(2);\n}\nelse if (a < 4) {\n    print(3);\n}\nelse {\n    print(4);\n}\n",
+          "expected": [
+            3
+          ]
+        },
+        {
+          "source": "\nlet a = 4;\nif (a < 2) {\n    print(1);\n}\nelse if (a < 3) {\n    print(2);\n}\nelse if (a < 4) {\n    print(3);\n}\nelse {\n    print(4);\n}\n",
+          "expected": [
+            4
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nlet b = a < 2 ? 1 : 2;\nprint(b);\n",
+          "expected": [
+            2
+          ]
+        },
+        {
+          "source": "\nlet a = 1;\nlet b = a < 2 ? 1 : 2 + 1;\nprint(b);\n",
+          "expected": [
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\na++;\nlet b = --a;\nprint(a);\nprint(b);\nlet c = 5;\n++c;\nlet d = c--;\nprint(c);\nprint(d);\n",
+          "expected": [
+            5,
+            5,
+            5,
+            6
+          ]
+        },
+        {
+          "source": "\n//Empty program\n",
+          "expected": []
+        }
+      ]
+    },
+    {
+      "name": "generic-0",
+      "grammar": "\nstmt_list   : (stmt)*\n// testing a comment\nstmt {stmt} : LET var EQUALS exp SEMI {declare}\n            | var EQUALS exp SEMI {assign}\n            | PRINT LPAREN exp RPAREN SEMI {print}\n            | WHILE LPAREN exp RPAREN stmt {while}\n            | IF LPAREN exp RPAREN stmt (ELSE stmt)? {if}\n            | block\n            | BREAK SEMI {break}\n            | CONTINUE SEMI {continue}\nblock {block}      : LBRACE stmt_list RBRACE\nexp {exp}   : exp_or\nexp_or      : exp_and (op_or exp_and)*\nexp_and     : exp_cmp (op_and exp_cmp)*\nexp_cmp     : exp_add (op_cmp exp_add)*\nexp_add     : exp_mul (op_add exp_mul)*\nexp_mul     : exp_unary (op_mul exp_unary)*\nexp_unary   : op_unary exp_unary\n            | exp_pow\n// exp_pow     : exp_atom op_pow exp_pow\n//             | exp_atom\nexp_pow     : exp_atom (op_pow exp_atom)*\nexp_atom    : exp_func\n            | exp_func2\n            | num\n            | par\n            | BOOL\n            | var {get}\nexp_func    : var LPAREN exp... RPAREN\nexp_func2   : var $ LPAREN exp+ RPAREN\nop_or       : OR {||}\nop_and      : AND {&&}\nop_cmp      : EQ {==} | NEQ {!=} | LT {<} | LTE {<=} | GT {>} | GTE {>=}\nop_add      : ADD {+} | SUB {-}\nop_mul      : MUL {*} | DIV {/} | MOD {%}\nop_unary    : SUB {-#} | NOT {!} | ADD {+#}\nop_pow      : POW {^}\nnum         : FLOAT | INT\npar         : LPAREN exp RPAREN {par}\nvar {var}   : NAME\nCOMMENT_H   : /#.*$/m (IGNORE)\nCOMMENT_S   : /\\/\\/.*$/m (IGNORE)\nCOMMENT_B   : /\\/\\*[\\s\\S]*?\\*\\// (IGNORE)\nLPAREN      : /\\(/\nRPAREN      : /\\)/\nLBRACE      : /\\{/\nRBRACE      : /\\}/\nIF          : /if/\nELSE        : /else/\nWHILE       : /while/\nLET         : /let/\nPRINT       : /print/\nBREAK       : /break/\nCONTINUE    : /continue/\nRETURN      : /return/\nSEMI        : /;/\nOR          : /\\|\\|/\nAND         : /&&/\nEQ          : /==/\nNEQ         : /!=/\nLTE         : /<=/\nGTE         : />=/\nLT          : /</\nGT          : />/\nEQUALS      : /=/\nADD         : /\\+/\nSUB         : /-/\nMUL         : /\\*/\nDIV         : /\\//\nPOW         : /\\^/\nNOT         : /!/\nMOD         : /%/\nBOOL        : /(?:true|false)/ (bool)\nNAME        : /[A-Za-z_][A-Za-z0-9_]*/ (KEEP)\nFLOAT       : /(?:\\d+\\.\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?/ (float)\nINT         : /(?:0[bB][01]+|0[oO][0-7]+|0[xX][0-9A-Fa-f]+|\\d+)/ (int)\n",
+      "functions": [
+        {
+          "ruleName": "exp_func",
+          "expressionString": "var LPAREN exp... RPAREN",
+          "source": "([var_, argsArr]) => {\n                const funcName = var_.exec();\n                const func = GrammarTesting.funcs.get(funcName);\n                const args = argsArr.map((exp) => exp.exec());\n                return func(...args);\n            }"
+        },
+        {
+          "ruleName": "exp_func2",
+          "expressionString": "var $ LPAREN exp+ RPAREN",
+          "source": "([var_, argFuncts]) => {\n                const funcName = var_.exec();\n                if (!GrammarTesting.funcs2.has(funcName))\n                    throw new Error(`Function ${funcName} not defined.`);\n\n                const func = GrammarTesting.funcs2.get(funcName);\n                const args = argFuncts.map((exp) => exp.exec());\n                return func(...args);\n            }"
+        }
+      ],
+      "programs": [
+        {
+          "source": "\n{\n    let a = 3;\n    print(a);\n}\n{\n    let a = 5;\n    print(a);\n}\n",
+          "expected": [
+            3,
+            5
+          ]
+        },
+        {
+          "source": "\nprint(3 * 2);\n",
+          "expected": [
+            6
+          ]
+        },
+        {
+          "source": "\n# Calculate the result of an expression\nlet a = 3;\nlet x = 5.25e1 + a * (- 2 + - - - 8)^2;   \n\n// This is a comment\n/*\nThis is a block comment.\nWith multiple lines\n*/\nprint(x);\n",
+          "expected": [
+            352.5
+          ]
+        },
+        {
+          "source": "\nlet SomeVar = sum$(1 2 3 4 5);\nprint(SomeVar);\n",
+          "expected": [
+            15
+          ]
+        },
+        {
+          "source": "\nlet v = abs(-42) + round(3.14) * sqrt(16);\nprint(v);\n",
+          "expected": [
+            54
+          ]
+        },
+        {
+          "source": "\nlet a = add(10, 20);\nprint(a);\n",
+          "expected": [
+            30
+          ]
+        },
+        {
+          "source": "\nlet a = 4;\nwhile (a > 0) {\n    print(a);\n    a = a - 1;\n}\n",
+          "expected": [
+            4,
+            3,
+            2,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nwhile (a != 1) {\n    let b = 4;\n    while (b != 1) {\n        print(a * b);//12,9,6,3,8,6,4,2,4,3,2,1\n        b = b - 1;\n    }\n\n    a = a - 1;\n}\n",
+          "expected": [
+            12,
+            9,
+            6,
+            8,
+            6,
+            4
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nif (a == 5) {\n    print(5);\n}\n\nprint(1);\n",
+          "expected": [
+            5,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nif (a == 5) {\n    print(5);\n}\n\nprint(1);\n",
+          "expected": [
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nif (a == 5) {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+          "expected": [
+            5,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nif (a == 5) {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+          "expected": [
+            2,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 6;\nwhile (a > 0) {\n    a = a - 1;\n    if (a == 1)\n        continue;\n\n    print(a);\n}\n",
+          "expected": [
+            5,
+            4,
+            3,
+            2,
+            0
+          ]
+        },
+        {
+          "source": "\nlet a = 6;\nwhile (a > 0) {\n    let b = a % 2;\n    a = a - 1;\n    if (b == 1)\n        continue;\n\n    print(a);\n}\n",
+          "expected": [
+            5,
+            3,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nwhile (1) {\n    print(a);\n    a = a - 1;\n    if (a < 3)\n        break;\n}\n",
+          "expected": [
+            5,
+            4,
+            3
+          ]
+        },
+        {
+          "source": "\nwhile (true) {\n    print(1);\n    break;\n}\n",
+          "expected": [
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nlet b = 10;\nlet c = 3;\nprint(a - b + c);\n",
+          "expected": [
+            -2
+          ]
+        },
+        {
+          "source": "\nlet a = 2;\nlet b = 3;\nlet c = 5;\nprint(a ^ b ^ c);\n",
+          "expected": [
+            32768
+          ]
+        },
+        {
+          "source": "\n\n",
+          "expected": []
+        },
+        {
+          "source": "\n//Empty program\n",
+          "expected": []
+        }
+      ]
+    },
+    {
+      "name": "generic-1",
+      "grammar": "\nstmt_list   : (stmt)*\n// testing a comment\nstmt {stmt} : LET var EQUALS exp SEMI {declare}\n            | var EQUALS exp SEMI {assign}\n            | PRINT LPAREN exp RPAREN SEMI {print}\n            | WHILE LPAREN exp RPAREN stmt {while}\n            | IF LPAREN exp RPAREN stmt (ELSE stmt)? {if}\n            | block\n            | BREAK SEMI {break}\n            | CONTINUE SEMI {continue}\nblock {block}      : LBRACE stmt_list RBRACE\nexp {exp}   : exp_or\nexp_or      : exp_and (op_or exp_and)*\nexp_and     : exp_cmp (op_and exp_cmp)*\nexp_cmp     : exp_add (op_cmp exp_add)*\nexp_add     : exp_mul (op_add exp_add)?\nexp_mul     : exp_unary (op_mul exp_unary)*\nexp_unary   : op_unary exp_unary\n            | exp_pow\n// exp_pow     : exp_atom op_pow exp_pow\n//             | exp_atom\n//exp_pow     : exp_atom (op_pow exp_atom)*\nexp_pow     : exp_atom (op_pow exp_pow)?\nexp_atom    : exp_func\n            | exp_func2\n            | num\n            | par\n            | BOOL\n            | var {get}\nexp_func    : var LPAREN exp... RPAREN\nexp_func2   : var $ LPAREN exp+ RPAREN\nop_or       : OR {||}\nop_and      : AND {&&}\nop_cmp      : EQ {==} | NEQ {!=} | LT {<} | LTE {<=} | GT {>} | GTE {>=}\nop_add      : ADD {+} | SUB {-}\nop_mul      : MUL {*} | DIV {/} | MOD {%}\nop_unary    : SUB {-#} | NOT {!} | ADD {+#}\nop_pow      : POW {^}\nnum         : FLOAT | INT\npar         : LPAREN exp RPAREN {par}\nvar {var}   : NAME\nCOMMENT_H   : /#.*$/m (IGNORE)\nCOMMENT_S   : /\\/\\/.*$/m (IGNORE)\nCOMMENT_B   : /\\/\\*[\\s\\S]*?\\*\\// (IGNORE)\nLPAREN      : /\\(/\nRPAREN      : /\\)/\nLBRACE      : /\\{/\nRBRACE      : /\\}/\nIF          : /if/\nELSE        : /else/\nWHILE       : /while/\nLET         : /let/\nPRINT       : /print/\nBREAK       : /break/\nCONTINUE    : /continue/\nRETURN      : /return/\nSEMI        : /;/\nOR          : /\\|\\|/\nAND         : /&&/\nEQ          : /==/\nNEQ         : /!=/\nLTE         : /<=/\nGTE         : />=/\nLT          : /</\nGT          : />/\nEQUALS      : /=/\nADD         : /\\+/\nSUB         : /-/\nMUL         : /\\*/\nDIV         : /\\//\nPOW         : /\\^/\nNOT         : /!/\nMOD         : /%/\nBOOL        : /(?:true|false)/ (bool)\nNAME        : /[A-Za-z_][A-Za-z0-9_]*/ (KEEP)\nFLOAT       : /(?:\\d+\\.\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?/ (float)\nINT         : /(?:0[bB][01]+|0[oO][0-7]+|0[xX][0-9A-Fa-f]+|\\d+)/ (int)\n",
+      "functions": [
+        {
+          "ruleName": "exp_func",
+          "expressionString": "var LPAREN exp... RPAREN",
+          "source": "([var_, argsArr]) => {\n                const funcName = var_.exec();\n                const func = GrammarTesting.funcs.get(funcName);\n                const args = argsArr.map((exp) => exp.exec());\n                return func(...args);\n            }"
+        },
+        {
+          "ruleName": "exp_func2",
+          "expressionString": "var $ LPAREN exp+ RPAREN",
+          "source": "([var_, argFuncts]) => {\n                const funcName = var_.exec();\n                if (!GrammarTesting.funcs2.has(funcName))\n                    throw new Error(`Function ${funcName} not defined.`);\n\n                const func = GrammarTesting.funcs2.get(funcName);\n                const args = argFuncts.map((exp) => exp.exec());\n                return func(...args);\n            }"
+        }
+      ],
+      "programs": [
+        {
+          "source": "\n{\n    let a = 3;\n    print(a);\n}\n{\n    let a = 5;\n    print(a);\n}\n",
+          "expected": [
+            3,
+            5
+          ]
+        },
+        {
+          "source": "\nprint(3 * 2);\n",
+          "expected": [
+            6
+          ]
+        },
+        {
+          "source": "\n# Calculate the result of an expression\nlet a = 3;\nlet x = 5.25e1 + a * (- 2 + - - - 8)^2;   \n\n// This is a comment\n/*\nThis is a block comment.\nWith multiple lines\n*/\nprint(x);\n",
+          "expected": [
+            352.5
+          ]
+        },
+        {
+          "source": "\nlet SomeVar = sum$(1 2 3 4 5);\nprint(SomeVar);\n",
+          "expected": [
+            15
+          ]
+        },
+        {
+          "source": "\nlet v = abs(-42) + round(3.14) * sqrt(16);\nprint(v);\n",
+          "expected": [
+            54
+          ]
+        },
+        {
+          "source": "\nlet a = add(10, 20);\nprint(a);\n",
+          "expected": [
+            30
+          ]
+        },
+        {
+          "source": "\nlet a = 4;\nwhile (a > 0) {\n    print(a);\n    a = a - 1;\n}\n",
+          "expected": [
+            4,
+            3,
+            2,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nwhile (a != 1) {\n    let b = 4;\n    while (b != 1) {\n        print(a * b);//12,9,6,3,8,6,4,2,4,3,2,1\n        b = b - 1;\n    }\n\n    a = a - 1;\n}\n",
+          "expected": [
+            12,
+            9,
+            6,
+            8,
+            6,
+            4
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nif (a == 5) {\n    print(5);\n}\n\nprint(1);\n",
+          "expected": [
+            5,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nif (a == 5) {\n    print(5);\n}\n\nprint(1);\n",
+          "expected": [
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nif (a == 5) {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+          "expected": [
+            5,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nif (a == 5) {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+          "expected": [
+            2,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 6;\nwhile (a > 0) {\n    a = a - 1;\n    if (a == 1)\n        continue;\n\n    print(a);\n}\n",
+          "expected": [
+            5,
+            4,
+            3,
+            2,
+            0
+          ]
+        },
+        {
+          "source": "\nlet a = 6;\nwhile (a > 0) {\n    let b = a % 2;\n    a = a - 1;\n    if (b == 1)\n        continue;\n\n    print(a);\n}\n",
+          "expected": [
+            5,
+            3,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nwhile (1) {\n    print(a);\n    a = a - 1;\n    if (a < 3)\n        break;\n}\n",
+          "expected": [
+            5,
+            4,
+            3
+          ]
+        },
+        {
+          "source": "\nwhile (true) {\n    print(1);\n    break;\n}\n",
+          "expected": [
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nlet b = 10;\nlet c = 3;\nprint(a - b + c);\n",
+          "expected": [
+            -8
+          ]
+        },
+        {
+          "source": "\nlet a = 2;\nlet b = 3;\nlet c = 5;\nprint(a ^ b ^ c);\n",
+          "expected": [
+            1.4134776518227075e+73
+          ]
+        },
+        {
+          "source": "\n\n",
+          "expected": []
+        },
+        {
+          "source": "\n//Empty program\n",
+          "expected": []
+        }
+      ]
+    },
+    {
+      "name": "generic-2",
+      "grammar": "\nstmt_list   : (stmt)*\n// testing a comment\nstmt {stmt} : LET var EQUALS exp SEMI {declare}\n            | var EQUALS exp SEMI {assign}\n            | PRINT LPAREN exp RPAREN SEMI {print}\n            | WHILE LPAREN exp RPAREN stmt {while}\n            | IF LPAREN exp RPAREN stmt (ELSE stmt)? {if}\n            | block\n            | BREAK SEMI {break}\n            | CONTINUE SEMI {continue}\nblock {block}      : LBRACE stmt_list RBRACE\nexp {exp}   : exp_or\nexp_or      : exp_and (op_or exp_and)*\nexp_and     : exp_cmp (op_and exp_cmp)*\nexp_cmp     : exp_add (op_cmp exp_add)*\nexp_add     : exp_mul (op_add exp_mul)*\nexp_mul     : exp_unary (op_mul exp_unary)*\nexp_unary   : op_unary exp_unary\n            | exp_pow\nexp_pow     : exp_atom op_pow exp_pow\n            | exp_atom\n//exp_pow     : exp_atom (op_pow exp_atom)*\n//exp_pow     : exp_atom (op_pow exp_pow)?\nexp_atom    : exp_func\n            | exp_func2\n            | num\n            | par\n            | BOOL\n            | var {get}\nexp_func    : var LPAREN exp... RPAREN\nexp_func2   : var $ LPAREN exp+ RPAREN\nop_or       : OR {||}\nop_and      : AND {&&}\nop_cmp      : EQ {==} | NEQ {!=} | LT {<} | LTE {<=} | GT {>} | GTE {>=}\nop_add      : ADD {+} | SUB {-}\nop_mul      : MUL {*} | DIV {/} | MOD {%}\nop_unary    : SUB {-#} | NOT {!} | ADD {+#}\nop_pow      : POW {^}\nnum         : FLOAT | INT\npar         : LPAREN exp RPAREN {par}\nvar {var}   : NAME\nCOMMENT_H   : /#.*$/m (IGNORE)\nCOMMENT_S   : /\\/\\/.*$/m (IGNORE)\nCOMMENT_B   : /\\/\\*[\\s\\S]*?\\*\\// (IGNORE)\nLPAREN      : /\\(/\nRPAREN      : /\\)/\nLBRACE      : /\\{/\nRBRACE      : /\\}/\nIF          : /if/\nELSE        : /else/\nWHILE       : /while/\nLET         : /let/\nPRINT       : /print/\nBREAK       : /break/\nCONTINUE    : /continue/\nRETURN      : /return/\nSEMI        : /;/\nOR          : /\\|\\|/\nAND         : /&&/\nEQ          : /==/\nNEQ         : /!=/\nLTE         : /<=/\nGTE         : />=/\nLT          : /</\nGT          : />/\nEQUALS      : /=/\nADD         : /\\+/\nSUB         : /-/\nMUL         : /\\*/\nDIV         : /\\//\nPOW         : /\\^/\nNOT         : /!/\nMOD         : /%/\nBOOL        : /(?:true|false)/ (bool)\nNAME        : /[A-Za-z_][A-Za-z0-9_]*/ (KEEP)\nFLOAT       : /(?:\\d+\\.\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?/ (float)\nINT         : /(?:0[bB][01]+|0[oO][0-7]+|0[xX][0-9A-Fa-f]+|\\d+)/ (int)\n",
+      "functions": [
+        {
+          "ruleName": "exp_func",
+          "expressionString": "var LPAREN exp... RPAREN",
+          "source": "([var_, argsArr]) => {\n                const funcName = var_.exec();\n                const func = GrammarTesting.funcs.get(funcName);\n                const args = argsArr.map((exp) => exp.exec());\n                return func(...args);\n            }"
+        },
+        {
+          "ruleName": "exp_func2",
+          "expressionString": "var $ LPAREN exp+ RPAREN",
+          "source": "([var_, argFuncts]) => {\n                const funcName = var_.exec();\n                if (!GrammarTesting.funcs2.has(funcName))\n                    throw new Error(`Function ${funcName} not defined.`);\n\n                const func = GrammarTesting.funcs2.get(funcName);\n                const args = argFuncts.map((exp) => exp.exec());\n                return func(...args);\n            }"
+        }
+      ],
+      "programs": [
+        {
+          "source": "\n{\n    let a = 3;\n    print(a);\n}\n{\n    let a = 5;\n    print(a);\n}\n",
+          "expected": [
+            3,
+            5
+          ]
+        },
+        {
+          "source": "\nprint(3 * 2);\n",
+          "expected": [
+            6
+          ]
+        },
+        {
+          "source": "\n# Calculate the result of an expression\nlet a = 3;\nlet x = 5.25e1 + a * (- 2 + - - - 8)^2;   \n\n// This is a comment\n/*\nThis is a block comment.\nWith multiple lines\n*/\nprint(x);\n",
+          "expected": [
+            352.5
+          ]
+        },
+        {
+          "source": "\nlet SomeVar = sum$(1 2 3 4 5);\nprint(SomeVar);\n",
+          "expected": [
+            15
+          ]
+        },
+        {
+          "source": "\nlet v = abs(-42) + round(3.14) * sqrt(16);\nprint(v);\n",
+          "expected": [
+            54
+          ]
+        },
+        {
+          "source": "\nlet a = add(10, 20);\nprint(a);\n",
+          "expected": [
+            30
+          ]
+        },
+        {
+          "source": "\nlet a = 4;\nwhile (a > 0) {\n    print(a);\n    a = a - 1;\n}\n",
+          "expected": [
+            4,
+            3,
+            2,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nwhile (a != 1) {\n    let b = 4;\n    while (b != 1) {\n        print(a * b);//12,9,6,3,8,6,4,2,4,3,2,1\n        b = b - 1;\n    }\n\n    a = a - 1;\n}\n",
+          "expected": [
+            12,
+            9,
+            6,
+            8,
+            6,
+            4
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nif (a == 5) {\n    print(5);\n}\n\nprint(1);\n",
+          "expected": [
+            5,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nif (a == 5) {\n    print(5);\n}\n\nprint(1);\n",
+          "expected": [
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nif (a == 5) {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+          "expected": [
+            5,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 3;\nif (a == 5) {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+          "expected": [
+            2,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 6;\nwhile (a > 0) {\n    a = a - 1;\n    if (a == 1)\n        continue;\n\n    print(a);\n}\n",
+          "expected": [
+            5,
+            4,
+            3,
+            2,
+            0
+          ]
+        },
+        {
+          "source": "\nlet a = 6;\nwhile (a > 0) {\n    let b = a % 2;\n    a = a - 1;\n    if (b == 1)\n        continue;\n\n    print(a);\n}\n",
+          "expected": [
+            5,
+            3,
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nwhile (1) {\n    print(a);\n    a = a - 1;\n    if (a < 3)\n        break;\n}\n",
+          "expected": [
+            5,
+            4,
+            3
+          ]
+        },
+        {
+          "source": "\nwhile (true) {\n    print(1);\n    break;\n}\n",
+          "expected": [
+            1
+          ]
+        },
+        {
+          "source": "\nlet a = 5;\nlet b = 10;\nlet c = 3;\nprint(a - b + c);\n",
+          "expected": [
+            -2
+          ]
+        },
+        {
+          "source": "\nlet a = 2;\nlet b = 3;\nlet c = 5;\nprint(a ^ b ^ c);\n",
+          "expected": [
+            1.4134776518227075e+73
+          ]
+        },
+        {
+          "source": "\n\n",
+          "expected": []
+        },
+        {
+          "source": "\n//Empty program\n",
+          "expected": []
+        }
+      ]
+    },
+    {
+      "name": "prefix",
+      "grammar": "\nstmt_list   : (stmt)*\nstmt {stmt} : PRINT exp SEMI {print}\n            | STORE var exp SEMI {assign no_declare}\nexp {exp}   : PLUS exp exp\n            | MINUS exp exp\n            | LPAREN exp RPAREN {par}\n            | var {get}\n            | num\nvar {var}   : NAME\nnum         : NUMBER\nPRINT       : /print/\nSTORE       : /store/\nNUMBER      : /[0-9]+/ (int)\nNAME        : /[a-zA-Z][a-zA-Z0-9_]*/ (KEEP)\nPLUS        : /\\+/\nMINUS       : /-/\nLPAREN      : /\\(/\nRPAREN      : /\\)/\nSEMI        : /;/\nCOMMENT     : /\\/\\/.*/ (IGNORE)\n",
+      "functions": [
+        {
+          "ruleName": "exp",
+          "expressionString": "PLUS exp exp",
+          "source": "([exp1, exp2]) => {\n            const left = exp1.exec();\n            const right = exp2.exec();\n            return left + right;\n        }"
+        },
+        {
+          "ruleName": "exp",
+          "expressionString": "MINUS exp exp",
+          "source": "([exp1, exp2]) => {\n            const left = exp1.exec();\n            const right = exp2.exec();\n            return left - right;\n        }"
+        }
+      ],
+      "programs": [
+        {
+          "source": "\nprint - 3 5;\n",
+          "expected": [
+            -2
+          ]
+        },
+        {
+          "source": "\nstore x 1;\nstore y + 2 x;\nprint y;\n",
+          "expected": [
+            3
+          ]
+        },
+        {
+          "source": "\n//Empty program\n",
+          "expected": []
+        }
+      ]
+    },
+    {
+      "name": "cuppa3",
+      "grammar": "\nstmt_list       : (stmt)*\nstmt {stmt}     : DECLARE variable LPAREN variable... RPAREN s_block {func_declare}\n                | DECLARE variable ASSIGN exp (SEMI)? {declare}\n                | DECLARE variable (SEMI)? {declare no_value}\n                | variable ASSIGN exp (SEMI)? {assign}\n                | call_func (SEMI)?\n                | PUT exp (SEMI)? {print}\n                | GET variable (SEMI)? {get}\n                | RETURN (exp)? (SEMI)? {return}\n                | WHILE LPAREN exp RPAREN stmt {while}\n                | IF LPAREN exp RPAREN stmt (ELSE stmt)? {if}\n                | s_block\ns_block {block} : LCURLY stmt_list RCURLY\nexp {exp}       : exp_low\nexp_low         : exp_med (op_low exp_med)*\nop_low          : EQ {==} | LE {<=}\nexp_med         : exp_high (op_med exp_high)*\nop_med          : PLUS {+} | MINUS {-}\nexp_high        : primary (op_high primary)*\nop_high         : MUL {*} | DIV {/}\nprimary         : INTEGER\n                | call_func\n                | variable {get}\n                | LPAREN exp RPAREN {par}\n                | op_primary primary\nop_primary      : NOT {!} | MINUS {-#}\ncall_func       : variable LPAREN exp... RPAREN {func_call}\nvariable {var}  : ID\n\nCOMMENT     : /\\/\\/.*/ (IGNORE)\nDECLARE     : /declare/\nPUT         : /put/\nGET         : /get/\nRETURN      : /return/\nWHILE       : /while/\nIF          : /if/\nELSE        : /else/\nNOT         : /not/\nID          : /[a-zA-Z][a-zA-Z0-9_]*/ (KEEP)\nINTEGER     : /[0-9]+/ (int)\nPLUS        : /\\+/\nMINUS       : /-/\nMUL         : /\\*/\nDIV         : /\\//\nEQ          : /==/\nLE          : /<=/\nASSIGN      : /=/\nLPAREN      : /\\(/\nRPAREN      : /\\)/\nLCURLY      : /\\{/\nRCURLY      : /\\}/\nSEMI        : /;/\n",
+      "functions": [],
+      "programs": [
+        {
+          "source": "\ndeclare add(a,b) \n{\n    return a+b;\n}\n\ndeclare x = add(3,2);\nput x;\n",
+          "expected": [
+            5
+          ]
+        },
+        {
+          "source": "\n// recursive implementation of factorial\ndeclare fact(x) \n{\n     if (x <= 1)\n        return 1;\n     else \n        return x * fact(x-1);\n}\n\n// ask the user for input\ndeclare v;\n//get v;\nv = 5;\nput fact(v);\n",
+          "expected": [
+            120
+          ]
+        },
+        {
+          "source": "\ndeclare inc(i)\n{\n\treturn i+1;\n}\n\ndeclare y = inc(1);\nput y;\n",
+          "expected": [
+            2
+          ]
+        },
+        {
+          "source": "\ndeclare seqsum(n) \n{\n\n    declare add(a,b) { return a+b; }\n    declare inc(x) { return x+1; }\n\n    declare i = 1;\n    declare sum = 0;\n\n    while (i <= n) \n    {\n        sum = add(sum,i);\n        i = inc(i);\n    }\n\n    return sum;\n}\n\nput seqsum(10);\n",
+          "expected": [
+            55
+          ]
+        },
+        {
+          "source": "\n//Empty program\n",
+          "expected": []
+        }
+      ]
+    },
+    {
+      "name": "cadl",
+      "grammar": "\n// CADL - Cat ASCII Drawing Language\n// Created by Thomas Williams\n// Grammar modified, ported to JS and implemented with GrammarForge by Isaac Richards\n\ncmds\t\t: (cmd)*\ncmd {stmt}  : DRAW cat (SEMI)?\n\t\t\t| cat_v (ASSIGN)? cat (SEMI)? {assign no_declare}\ncat {exp}\t: CAT (LPAREN trait... RPAREN)?\n    \t\t| RANDOMCAT\n\t\t\t| cat_v {get}\ntrait\t\t: t_name (ASSIGN)? STRING\nt_name\t\t: EARS | MOOD | MOUTH | WHISKERS | CHEEKS | TAIL\ncat_v {var} : ID\n\nCOMMENT\t\t: /\\/\\/.*$/m (IGNORE)\nEARS     \t: /ears/ (KEEP)\nMOOD     \t: /mood/ (KEEP)\nMOUTH    \t: /mouth/ (KEEP)\nWHISKERS \t: /whiskers/ (KEEP)\nCHEEKS   \t: /cheeks/ (KEEP)\nTAIL     \t: /tail/ (KEEP)\nCAT        \t: /cat/\nDRAW       \t: /draw/\nRANDOMCAT  \t: /randomcat/\nASSIGN     : /=/\nLPAREN     : /\\(/\nRPAREN     : /\\)/\nSEMI       : /;/\nSTRING     : /\"[^\"]*\"/ (string)\nID         : /[a-zA-Z][a-zA-Z0-9_]*/ (KEEP)\n",
+      "functions": [
+        {
+          "ruleName": "cmd",
+          "expressionString": "DRAW cat (SEMI)?",
+          "source": "(cat) => {\n            const catValue = cat.exec();\n\t\t\tcadl.drawCat(catValue);\n\n\t\t\treturn GrammarForge.NORMAL_CONTROL;\n\t\t}"
+        },
+        {
+          "ruleName": "cat",
+          "expressionString": "CAT (LPAREN trait... RPAREN)?",
+          "source": "(traitNodes) => {\n\t\t\tconst traits = new Map();\n\t\t\tif (Array.isArray(traitNodes)) {\n\t\t\t\tfor (const traitFunc of traitNodes) {\n\t\t\t\t\tconst [traitName, traitValue] = traitFunc.exec();\n\t\t\t\t\ttraits.set(traitName, traitValue);\n\t\t\t\t}\n\t\t\t}\n\t\t\telse {\n\t\t\t\tif (!traitNodes.empty)\n\t\t\t\t\tthrow new Error(`Expected traitNodes to be an array, got ${traitNodes}`);\n\t\t\t}\n\n\t\t\treturn traits;\n\t\t}"
+        },
+        {
+          "ruleName": "cat",
+          "expressionString": "RANDOMCAT",
+          "source": "() => {\n            const catTraits = new Map();\n\t\t\tfor (const [trait, traitMap] of cadl.catTraits) {\n\t\t\t\tconst traitKeys = Array.from(traitMap.keys());\n\t\t\t\tconst randomIndex = Math.floor(Math.random() * traitKeys.length);\n\t\t\t\tconst randomTrait = traitKeys[randomIndex];\n\t\t\t\tcatTraits.set(trait, randomTrait);\n\t\t\t}\n\n\t\t\treturn catTraits;\n\t\t}"
+        },
+        {
+          "ruleName": "trait",
+          "expressionString": "t_name (ASSIGN)? STRING",
+          "source": "([t_name, string]) => {\n\t\t\tconst traitName = t_name.exec();\n\t\t\tconst stringValue = string.exec();\n\t\t\treturn [traitName, stringValue];\n\t\t}"
+        }
+      ],
+      "programs": [
+        {
+          "source": "\nToby cat\ndraw Toby;\n"
+        },
+        {
+          "source": "\nToby cat()\ndraw Toby;\n"
+        },
+        {
+          "source": "\nMiso cat(mood = \"happy\")\ndraw Miso\n"
+        },
+        {
+          "source": "\ndraw cat(ears=\"droopy\", mood=\"happy\", mouth=\"smile\", whiskers=\"long\", cheeks=\"fluffy\", tail=\"fluffy\");\n"
+        },
+        {
+          "source": "\nGreenBean randomcat\ndraw GreenBean;\n"
+        },
+        {
+          "source": "\n//This is a comment\nSleepy cat(mood=\"sleepy\");\nHappy cat(mood=\"happy\");\nAngry cat(mood=\"angry\");\nLoving cat(mood=\"loving\");\nCurious cat(mood=\"curious\");\nExcited cat(mood=\"excited\");\n\ndraw Sleepy;\ndraw Happy;\ndraw Angry;\ndraw Loving;\ndraw Curious;\ndraw Excited;\n"
+        }
+      ]
+    }
+  ]
+}
