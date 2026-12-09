@@ -1,0 +1,108 @@
+{
+  "reference": "93050f52ae509511b6112c2878e7bd9dcf42b27d",
+  "node": "v24.22.3",
+  "method": "V8 CPU self samples from the original mixed script baseline; diagnostic profile, separate from unprofiled final comparison.",
+  "sampledMilliseconds": 2616.847,
+  "topSelfSamples": [
+    {
+      "function": "getNextToken",
+      "file": "lexer.js",
+      "milliseconds": 457.061
+    },
+    {
+      "function": "copyValue",
+      "file": "scriptExecution.js",
+      "milliseconds": 317.232
+    },
+    {
+      "function": "_copyDataProperty",
+      "file": "scriptExecution.js",
+      "milliseconds": 314.166
+    },
+    {
+      "function": "func",
+      "file": "rule.js",
+      "milliseconds": 133.71
+    },
+    {
+      "function": "push_block_scope",
+      "file": "exec.js",
+      "milliseconds": 102.182
+    },
+    {
+      "function": "RegExp: \\/\\*[\\s\\S]*?\\*\\/",
+      "file": "",
+      "milliseconds": 89.119
+    },
+    {
+      "function": "RegExp: #.*$",
+      "file": "",
+      "milliseconds": 72.004
+    },
+    {
+      "function": "RegExp: \\/(?:\\\\.|[^\\t\\r\\n\\f\\v\\/])+\\/[gimsuy]*",
+      "file": "",
+      "milliseconds": 64.978
+    },
+    {
+      "function": "TokenStream",
+      "file": "tokenStream.js",
+      "milliseconds": 60.293
+    },
+    {
+      "function": "tokenize",
+      "file": "lexer.js",
+      "milliseconds": 57.743
+    },
+    {
+      "function": "(garbage collector)",
+      "file": "",
+      "milliseconds": 53.863
+    },
+    {
+      "function": "_getResult",
+      "file": "expression.js",
+      "milliseconds": 53.022
+    },
+    {
+      "function": "tryFunc",
+      "file": "expression.js",
+      "milliseconds": 42.5
+    },
+    {
+      "function": "_runFrames",
+      "file": "exec.js",
+      "milliseconds": 39.79
+    },
+    {
+      "function": "RegExp: ([A-Za-z]+)\\s*:\\s*([\\s\\S]*?)(?=\\s*[A-Za-z]+\\s*:|\\s*-{3,}|$)",
+      "file": "",
+      "milliseconds": 38.138
+    },
+    {
+      "function": "start",
+      "file": "script.js",
+      "milliseconds": 36.774
+    },
+    {
+      "function": "compileForInternalLoader",
+      "file": "realm",
+      "milliseconds": 26.342
+    },
+    {
+      "function": "RegExp: \\/\\/.*$",
+      "file": "",
+      "milliseconds": 26.006
+    },
+    {
+      "function": "tryFunc",
+      "file": "expList.js",
+      "milliseconds": 25.439
+    },
+    {
+      "function": "RegExp: \\.\\.\\.",
+      "file": "",
+      "milliseconds": 24.876
+    }
+  ]
+}

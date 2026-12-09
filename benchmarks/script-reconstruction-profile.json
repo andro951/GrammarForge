@@ -1,0 +1,189 @@
+{
+  "reference": "93050f52ae509511b6112c2878e7bd9dcf42b27d",
+  "node": "v24.22.3",
+  "phase": "Before RF.cloneGraph and empty block scope elimination",
+  "method": "Mixed original/new script CPU self samples in one ordinary realm; diagnostic only, no timing ratios are inferred from a profiled run.",
+  "sampledMilliseconds": 6983.74,
+  "topSelfSamples": [
+    {
+      "function": "(garbage collector)",
+      "file": "",
+      "line": 0,
+      "milliseconds": 719.9290000000007
+    },
+    {
+      "function": "snapshotCollectionArray",
+      "file": "reactionForge.js",
+      "line": 4866,
+      "milliseconds": 657.9240000000004
+    },
+    {
+      "function": "sfEnvironment",
+      "file": "grammarForge.js",
+      "line": 1146,
+      "milliseconds": 567.0799999999999
+    },
+    {
+      "function": "_drive",
+      "file": "grammarForge.js",
+      "line": 1241,
+      "milliseconds": 522.2350000000004
+    },
+    {
+      "function": "graphDataArray",
+      "file": "reactionForge.js",
+      "line": 5643,
+      "milliseconds": 521.8980000000001
+    },
+    {
+      "function": "run",
+      "file": "grammarForge.js",
+      "line": 1211,
+      "milliseconds": 246.1399999999999
+    },
+    {
+      "function": "decodeSnapshotGraph",
+      "file": "reactionForge.js",
+      "line": 5669,
+      "milliseconds": 169.55400000000017
+    },
+    {
+      "function": "encodeSnapshotGraph",
+      "file": "reactionForge.js",
+      "line": 5604,
+      "milliseconds": 150.14699999999996
+    },
+    {
+      "function": "copyValue",
+      "file": "",
+      "line": 6009,
+      "milliseconds": 143.90899999999993
+    },
+    {
+      "function": "_prepareCheckpoint",
+      "file": "grammarForge.js",
+      "line": 1418,
+      "milliseconds": 124.88900000000001
+    },
+    {
+      "function": "_copyDataProperty",
+      "file": "",
+      "line": 6052,
+      "milliseconds": 116.54900000000002
+    },
+    {
+      "function": "_runFrames",
+      "file": "",
+      "line": 1028,
+      "milliseconds": 109.27699999999996
+    },
+    {
+      "function": "exec",
+      "file": "",
+      "line": 4603,
+      "milliseconds": 92.49499999999999
+    },
+    {
+      "function": "visit",
+      "file": "grammarForge.js",
+      "line": 1362,
+      "milliseconds": 89.373
+    },
+    {
+      "function": "(idle)",
+      "file": "",
+      "line": 0,
+      "milliseconds": 88.70400000000002
+    },
+    {
+      "function": "start",
+      "file": "",
+      "line": 5560,
+      "milliseconds": 80.59799999999996
+    },
+    {
+      "function": "start",
+      "file": "grammarForge.js",
+      "line": 1174,
+      "milliseconds": 78.832
+    },
+    {
+      "function": "get_variable",
+      "file": "",
+      "line": 1216,
+      "milliseconds": 74.82199999999999
+    },
+    {
+      "function": "getNextToken",
+      "file": "",
+      "line": 306,
+      "milliseconds": 71.23199999999999
+    },
+    {
+      "function": "recordStateChange",
+      "file": "reactionForge.js",
+      "line": 4196,
+      "milliseconds": 67.13399999999999
+    },
+    {
+      "function": "func",
+      "file": "",
+      "line": 3674,
+      "milliseconds": 61.751999999999995
+    },
+    {
+      "function": "transaction",
+      "file": "reactionForge.js",
+      "line": 4376,
+      "milliseconds": 59.83799999999997
+    },
+    {
+      "function": "save",
+      "file": "grammarForge.js",
+      "line": 1417,
+      "milliseconds": 54.50100000000002
+    },
+    {
+      "function": "sfEntries",
+      "file": "grammarForge.js",
+      "line": 697,
+      "milliseconds": 52.96100000000002
+    },
+    {
+      "function": "func",
+      "file": "",
+      "line": 4064,
+      "milliseconds": 52.114999999999995
+    },
+    {
+      "function": "jobPromise",
+      "file": "util",
+      "line": 873,
+      "milliseconds": 51.081
+    },
+    {
+      "function": "compileForInternalLoader",
+      "file": "realm",
+      "line": 383,
+      "milliseconds": 41.815999999999995
+    },
+    {
+      "function": "call",
+      "file": "",
+      "line": 4746,
+      "milliseconds": 38.641
+    },
+    {
+      "function": "sfArray",
+      "file": "grammarForge.js",
+      "line": 677,
+      "milliseconds": 38.15
+    },
+    {
+      "function": "sfFields",
+      "file": "grammarForge.js",
+      "line": 687,
+      "milliseconds": 37.943
+    }
+  ]
+}
