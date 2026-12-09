@@ -1,0 +1,85 @@
+{
+  "reference": "93050f52ae509511b6112c2878e7bd9dcf42b27d",
+  "node": "v24.22.3",
+  "method": "V8 CPU sampling of original new-instance, small-input and 64/256/1024-statement grammar workloads. Profile time is diagnostic, not the published unprofiled timing comparison.",
+  "sampledMilliseconds": 59168.073,
+  "lexerSubtreeMilliseconds": 56273.339,
+  "lexerPercent": 95.10760811831746,
+  "topSelfSamples": [
+    {
+      "function": "getNextToken",
+      "file": "lexer.js",
+      "milliseconds": 20071.9
+    },
+    {
+      "function": "RegExp: #.*$",
+      "file": "",
+      "milliseconds": 14012.629
+    },
+    {
+      "function": "RegExp: \\/\\*[\\s\\S]*?\\*\\/",
+      "file": "",
+      "milliseconds": 7537.038
+    },
+    {
+      "function": "RegExp: \\/\\/.*$",
+      "file": "",
+      "milliseconds": 6945.36
+    },
+    {
+      "function": "RegExp: (?:\\d+\\.\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?",
+      "file": "",
+      "milliseconds": 4324.975
+    },
+    {
+      "function": "RegExp: (?:true|false)",
+      "file": "",
+      "milliseconds": 3184.002
+    },
+    {
+      "function": "TokenStream",
+      "file": "tokenStream.js",
+      "milliseconds": 612.894
+    },
+    {
+      "function": "tokenize",
+      "file": "lexer.js",
+      "milliseconds": 557.257
+    },
+    {
+      "function": "_getResult",
+      "file": "expression.js",
+      "milliseconds": 358.221
+    },
+    {
+      "function": "(garbage collector)",
+      "file": "",
+      "milliseconds": 356.523
+    },
+    {
+      "function": "tryFunc",
+      "file": "expList.js",
+      "milliseconds": 206.836
+    },
+    {
+      "function": "tryFunc",
+      "file": "expression.js",
+      "milliseconds": 192.815
+    },
+    {
+      "function": "func",
+      "file": "term.js",
+      "milliseconds": 109.482
+    },
+    {
+      "function": "RegExp: \\/(?:\\\\.|[^\\t\\r\\n\\f\\v\\/])+\\/[gimsuy]*",
+      "file": "",
+      "milliseconds": 75.46
+    },
+    {
+      "function": "",
+      "file": "parser.js",
+      "milliseconds": 73.497
+    }
+  ]
+}

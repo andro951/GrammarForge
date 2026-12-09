@@ -58,6 +58,7 @@ let Lexer = class Lexer {
       const sliced = gfRegexNeedsSlice(definition.regex.source);
       return { definition, id, nodeDefinition:Object.freeze({type:definition.type,id,tag:definition.tag}), sliced, flags, regex: new RegExp(definition.regex.source, flags + (sliced ? '' : 'y')) };
     });
+    this.nodeDefinitions=Object.freeze(entries.map(entry=>entry.nodeDefinition));
     this.entries=[];
     for(let i=0;i<entries.length;){
       const entry=entries[i++], block=[entry];

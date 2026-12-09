@@ -47,7 +47,10 @@ function gfScanGrammar(source) {
       i++; while (i < source.length && /[A-Za-z0-9_]/.test(source[i])) i++;
       push('name', source.slice(start, i), start); continue;
     }
-    if (c === ':') { i++; if (source[i] === ':') i++; if (source[i] === '=') i++; push('define', source.slice(start, i), start); continue; }
+    if (c === ':') {
+      if(source.startsWith('::=',i))i+=3;else if(source.startsWith(':=',i))i+=2;else i++;
+      push('define', source.slice(start, i), start); continue;
+    }
     if (source.startsWith('...', i)) { i += 3; push('...', '...', start); continue; }
     const pair = source.slice(i, i + 2);
     if (['||','&&','==','!=','<=','>=','-#','+#'].includes(pair)) { i += 2; push('symbol', pair, start); continue; }
@@ -227,10 +230,6 @@ function gfCompileGrammar(source, options = {}) {
     if(word.kind==='repeat'&&word.quantifier!=='?'&&word.word.nullable)throw new GrammarError('Repeated term can match empty input',source,word.start);
     if(word.kind==='repeat'&&word.delimiter?.nullable)throw new GrammarError('List delimiter can match empty input',source,word.start);
   });
-  // Keep all nonterminal results: tags and transforms can inspect any rule.
-  const hasCapture = word => word.kind==='token' ? word.keep : word.kind==='literal' ? options.keepLiterals===true : word.kind==='rule' ? true : word.kind==='repeat' ? hasCapture(word.word) : word.alternatives.some(exp=>exp.words.some(hasCapture));
-  for(const rule of rules)for(const exp of rule.alternatives)visitWords(exp.words,word=>{word.keep=hasCapture(word);});
-  for(const exp of expressions)exp.captureCount=exp.words.reduce((total,word)=>total+(word.keep?1:0),0);
   for(const rule of rules){
     rule.memoize=false;
     for(let i=0;i<rule.alternatives.length;i++)for(let j=i+1;j<rule.alternatives.length;j++){
@@ -243,12 +242,64 @@ function gfCompileGrammar(source, options = {}) {
     exp.firstTokenIds=new Set(Array.from(exp.first).filter(x=>x.startsWith('t:')).map(x=>Number(x.slice(2))));
     exp.firstValues=new Set(Array.from(exp.first).filter(x=>x.startsWith('v:')).map(x=>x.slice(2)));
   }
-  for(const rule of rules)for(const exp of rule.alternatives){
+  const refreshCaptures=()=>{
     const transforms=options.transforms;
-    const hasTransform=key=>transforms instanceof Map?transforms.has(key):transforms&&Object.prototype.hasOwnProperty.call(transforms,key);
-    exp.preserve=!!options.functions?.some(fn=>fn.ruleName===rule.name&&fn.expressionString===exp.expression)||hasTransform(rule.name)||hasTransform(rule.name+':'+exp.expression)||hasTransform('tag:'+exp.tag);
-    const tag=exp.tag??(gfExecutionTags.has(rule.tag)?rule.tag:null);
-    exp.nodeDefinition=Object.freeze({rule:rule.name,ruleTag:rule.tag,tag,metadata:Object.freeze(exp.metadata),alternative:exp.alternative,expression:exp.expression});
-  }
-  return { source, rules, byName, expressions, lexer };
+    const hasTransform=key=>Object.prototype.toString.call(transforms)==='[object Map]'?transforms.has(key):transforms&&Object.prototype.hasOwnProperty.call(transforms,key);
+    for(const rule of rules){
+      rule.significant=!!rule.tag;
+      for(const exp of rule.alternatives){
+        exp.owner=rule;
+        exp.preserve=!!options.functions?.some(fn=>fn.ruleName===rule.name&&fn.expressionString===exp.expression)||hasTransform(rule.name)||hasTransform(rule.name+':'+exp.expression)||hasTransform('tag:'+exp.tag);
+        rule.significant||=!!exp.tag||!!exp.preserve;
+      }
+    }
+    const hasCapture=word=>{
+      if(word.kind==='token'){const tag=lexer.tokenDefinitions[word.ref].tag;return tag!==null&&tag!=='IGNORE'||lexer.parseTokenFunctions.has(word.name)||hasTransform('token:'+word.name);}
+      if(word.kind==='literal')return options.keepLiterals===true;
+      if(word.kind==='rule')return rules[word.ref].significant;
+      if(word.kind==='repeat')return hasCapture(word.word);
+      return word.alternatives.some(exp=>exp.words.some(hasCapture));
+    };
+    let progress;
+    do{progress=false;for(const rule of rules)if(!rule.significant&&rule.alternatives.some(exp=>exp.words.some(hasCapture))){rule.significant=true;progress=true;}}while(progress);
+    for(const rule of rules)for(const exp of rule.alternatives)visitWords(exp.words,word=>{word.keep=hasCapture(word);});
+    for(const exp of expressions){
+      exp.captureCount=exp.words.reduce((total,word)=>total+(word.keep?1:0),0);
+      exp.fallbackCapture=!exp.captureCount&&!exp.tag&&!gfExecutionTags.has(exp.owner?.tag);
+      exp.outputCount=exp.captureCount||(exp.fallbackCapture?exp.words.length:0);
+    }
+    const inferredRoles=new Map();
+    const roleOfRule=(id,seen)=>{
+      const rule=rules[id];
+      if(roleTags.has(rule.tag))return rule.tag;
+      if(inferredRoles.has(id))return inferredRoles.get(id);
+      if(seen.has(id))return null;
+      seen=new Set(seen);seen.add(id);
+      const alternatives=rule.alternatives.map(exp=>rolesOfExpression(exp,seen));
+      const first=alternatives[0];
+      const role=typeof first==='string'&&alternatives.every(x=>x===first)?first:null;
+      inferredRoles.set(id,role);return role;
+    };
+    const rolesOfExpression=(exp,seen)=>{
+      const roles=exp.words.filter(word=>word.keep||exp.fallbackCapture).map(word=>roleOfWord(word,seen));
+      return roles.length===1?roles[0]:roles;
+    };
+    const roleOfWord=(word,seen=new Set())=>{
+      if(word.kind==='rule')return roleOfRule(word.ref,seen);
+      if(word.kind==='repeat')return Object.freeze({[word.quantifier==='?'?'optional':'repeat']:roleOfWord(word.word,seen)});
+      if(word.kind==='group'){
+        const alternatives=word.alternatives.map(exp=>rolesOfExpression(exp,seen));
+        return alternatives.every(x=>JSON.stringify(x)===JSON.stringify(alternatives[0]))?alternatives[0]:null;
+      }
+      return null;
+    };
+    const freezeRole=role=>{if(Array.isArray(role)){role.forEach(freezeRole);Object.freeze(role);}else if(role&&typeof role==='object')Object.values(role).forEach(freezeRole);return role;};
+    for(const rule of rules)for(const exp of rule.alternatives){
+      const roles=Object.freeze(exp.words.filter(word=>word.keep||exp.fallbackCapture).map(word=>freezeRole(roleOfWord(word))));
+      const tag=exp.tag??(gfExecutionTags.has(rule.tag)?rule.tag:null);
+      exp.nodeDefinition=Object.freeze({rule:rule.name,ruleTag:rule.tag,tag,metadata:Object.freeze(exp.metadata),alternative:exp.alternative,expression:exp.expression,roles});
+    }
+  };
+  refreshCaptures();
+  return { source, rules, byName, expressions, lexer, refreshCaptures };
 }

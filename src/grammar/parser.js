@@ -5,7 +5,8 @@ const gfRuleNode = class {
   constructor(definition,children,start,end){this.definition=definition;this.children=children;this.start=start;this.end=end;}
   get kind(){return 'rule';}get rule(){return this.definition.rule;}get ruleTag(){return this.definition.ruleTag;}
   get tag(){return this.definition.tag;}get metadata(){return this.definition.metadata;}get alternative(){return this.definition.alternative;}get expression(){return this.definition.expression;}
-  toJSON(){return {kind:'rule',rule:this.rule,ruleTag:this.ruleTag,tag:this.tag,metadata:this.metadata,alternative:this.alternative,expression:this.expression,children:this.children,start:this.start,end:this.end};}
+  get roles(){return this.definition.roles;}
+  toJSON(){return {kind:'rule',rule:this.rule,ruleTag:this.ruleTag,tag:this.tag,metadata:this.metadata,alternative:this.alternative,expression:this.expression,roles:this.roles,children:this.children,start:this.start,end:this.end};}
 };
 
 function gfParse(compiled, source, options = {}) {
@@ -31,11 +32,12 @@ function gfParse(compiled, source, options = {}) {
   };
   const expression = exp => {
     if(metrics)metrics.alternatives++;
-    const begin=cursor, children=exp.captureCount?[]:gfEmptyChildren;
+    const begin=cursor, children=exp.outputCount?new Array(exp.outputCount):gfEmptyChildren;
+    let captured=0;
     for(const word of exp.words) {
       const child=readWord(word);
       if(child===gfParseFailure){cursor=begin;return gfParseFailure;}
-      if(word.keep)children.push(child);
+      if(word.keep||exp.fallbackCapture)children[captured++]=child;
     }
     return children;
   };
@@ -51,7 +53,7 @@ function gfParse(compiled, source, options = {}) {
       if(rule.alternatives.length>1&&!canStart(exp)){recordFailure(cursor,exp.expected);continue;}
       const children=expression(exp);
       if(children===gfParseFailure)continue;
-      const transparent=!rule.tag&&!exp.tag||rule.tag==='exp'&&!exp.tag||exp.tag==='ternary'&&children.length===2&&children[1]===null;
+      const transparent=!rule.tag&&!exp.tag||(rule.tag==='exp'||rule.tag==='var')&&!exp.tag||exp.tag==='ternary'&&children.length===2&&children[1]===null;
       if(options.compact!==false&&id!==startRule.id&&transparent&&!exp.preserve){
         let meaningful=null,count=0;
         for(const child of children)if(child!==null&&(!Array.isArray(child)||child.length)){meaningful=child;count++;}
@@ -59,8 +61,8 @@ function gfParse(compiled, source, options = {}) {
       }
       if(result===gfParseFailure){
         result=new gfRuleNode(exp.nodeDefinition,children,tokens[begin]?.start??source.length,cursor>begin?tokens[cursor-1].end:tokens[begin]?.start??source.length);
+        if(metrics)metrics.nodes++;
       }
-      if(metrics)metrics.nodes++;
       break;
     }
     depth--;
@@ -74,13 +76,13 @@ function gfParse(compiled, source, options = {}) {
         const token=tokens[cursor];
         if(!token||token.id!==word.ref){recordFailure(cursor,[word.name]);return gfParseFailure;}
         const index=cursor++;
-        if(!word.keep)return null;
+        if(!word.keep)return token;
         return converted[index]||(converted[index]=compiled.lexer.convert(token,source,options.numeric??options.numericType??compiled.lexer.numeric));
       }
       case 'literal': {
         const token=tokens[cursor];
         if(!token||token.raw!==word.name){recordFailure(cursor,[JSON.stringify(word.name)]);return gfParseFailure;}
-        cursor++;return word.keep?token:null;
+        cursor++;return token;
       }
       case 'group': {
         for(const exp of word.alternatives){if(!canStart(exp))continue;const children=expression(exp);if(children!==gfParseFailure)return children.length===1?children[0]:children;}

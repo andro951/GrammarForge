@@ -899,24 +899,237 @@
       ],
       "programs": [
         {
-          "source": "\nToby cat\ndraw Toby;\n"
+          "source": "\nToby cat\ndraw Toby;\n",
+          "expected": [
+            "  /\\ /\\  \n- (o-o) -\n      -->"
+          ]
         },
         {
-          "source": "\nToby cat()\ndraw Toby;\n"
+          "source": "\nToby cat()\ndraw Toby;\n",
+          "expected": [
+            "  /\\ /\\  \n- (o-o) -\n      -->"
+          ]
         },
         {
-          "source": "\nMiso cat(mood = \"happy\")\ndraw Miso\n"
+          "source": "\nMiso cat(mood = \"happy\")\ndraw Miso\n",
+          "expected": [
+            "  /\\ /\\  \n- (^-^) -\n      -->"
+          ]
         },
         {
-          "source": "\ndraw cat(ears=\"droopy\", mood=\"happy\", mouth=\"smile\", whiskers=\"long\", cheeks=\"fluffy\", tail=\"fluffy\");\n"
+          "source": "\ndraw cat(ears=\"droopy\", mood=\"happy\", mouth=\"smile\", whiskers=\"long\", cheeks=\"fluffy\", tail=\"fluffy\");\n",
+          "expected": [
+            "  /\\_/\\_ \n= (^_^) =\n      ~~>"
+          ]
         },
         {
-          "source": "\nGreenBean randomcat\ndraw GreenBean;\n"
+          "source": "\nGreenBean randomcat\ndraw GreenBean;\n",
+          "expected": [
+            " (o   o) \n- (*o*) -\n      ~~)"
+          ]
         },
         {
-          "source": "\n//This is a comment\nSleepy cat(mood=\"sleepy\");\nHappy cat(mood=\"happy\");\nAngry cat(mood=\"angry\");\nLoving cat(mood=\"loving\");\nCurious cat(mood=\"curious\");\nExcited cat(mood=\"excited\");\n\ndraw Sleepy;\ndraw Happy;\ndraw Angry;\ndraw Loving;\ndraw Curious;\ndraw Excited;\n"
+          "source": "\n//This is a comment\nSleepy cat(mood=\"sleepy\");\nHappy cat(mood=\"happy\");\nAngry cat(mood=\"angry\");\nLoving cat(mood=\"loving\");\nCurious cat(mood=\"curious\");\nExcited cat(mood=\"excited\");\n\ndraw Sleepy;\ndraw Happy;\ndraw Angry;\ndraw Loving;\ndraw Curious;\ndraw Excited;\n",
+          "expected": [
+            "  /\\ /\\  \n- (---) -\n      -->",
+            "  /\\ /\\  \n- (^-^) -\n      -->",
+            "  /\\ /\\  \n- (¬-¬) -\n      -->",
+            "  /\\ /\\  \n- (*-*) -\n      -->",
+            "  /\\ /\\  \n- (o-o) -\n      -->",
+            "  /\\ /\\  \n- (O-O) -\n      -->"
+          ]
         }
-      ]
+      ],
+      "support": {
+        "traits": [
+          [
+            "ears",
+            [
+              [
+                "pointy",
+                " /\\ /\\ "
+              ],
+              [
+                "droopy",
+                " /\\_/\\_"
+              ],
+              [
+                "round",
+                " (o   o) "
+              ],
+              [
+                "long",
+                "/\\   /\\"
+              ],
+              [
+                "short",
+                " ^   ^ "
+              ]
+            ]
+          ],
+          [
+            "mood",
+            [
+              [
+                "sleepy",
+                "-.-"
+              ],
+              [
+                "happy",
+                "^.^"
+              ],
+              [
+                "excited",
+                "O.O"
+              ],
+              [
+                "loving",
+                "*.*"
+              ],
+              [
+                "curious",
+                "o.o"
+              ],
+              [
+                "angry",
+                "¬.¬"
+              ]
+            ]
+          ],
+          [
+            "mouth",
+            [
+              [
+                "smile",
+                "_"
+              ],
+              [
+                "frown",
+                "~"
+              ],
+              [
+                "open",
+                "o"
+              ],
+              [
+                "smirk",
+                "/"
+              ],
+              [
+                "neutral",
+                "-"
+              ]
+            ]
+          ],
+          [
+            "whiskers",
+            [
+              [
+                "long",
+                [
+                  "=",
+                  "="
+                ]
+              ],
+              [
+                "short",
+                [
+                  "-",
+                  "-"
+                ]
+              ],
+              [
+                "curled",
+                [
+                  "~",
+                  "~"
+                ]
+              ]
+            ]
+          ],
+          [
+            "cheeks",
+            [
+              [
+                "normal",
+                [
+                  "( ",
+                  " )"
+                ]
+              ],
+              [
+                "smooth",
+                [
+                  "| ",
+                  " |"
+                ]
+              ],
+              [
+                "fluffy",
+                [
+                  "{ ",
+                  " }"
+                ]
+              ],
+              [
+                "chubby",
+                [
+                  "(  ",
+                  "  )"
+                ]
+              ]
+            ]
+          ],
+          [
+            "tail",
+            [
+              [
+                "none",
+                null
+              ],
+              [
+                "fluffy",
+                "~~>"
+              ],
+              [
+                "curled",
+                "~~)"
+              ],
+              [
+                "straight",
+                "-->"
+              ]
+            ]
+          ]
+        ],
+        "defaults": [
+          [
+            "ears",
+            "pointy"
+          ],
+          [
+            "mood",
+            "curious"
+          ],
+          [
+            "mouth",
+            "neutral"
+          ],
+          [
+            "whiskers",
+            "short"
+          ],
+          [
+            "cheeks",
+            "normal"
+          ],
+          [
+            "tail",
+            "straight"
+          ]
+        ],
+        "rendererSource": "(catTraits) => {\n\tconst ears = catTraits.get('ears') || cadl.defaultCatTraits.get('ears');\n\tconst mood = catTraits.get('mood') || cadl.defaultCatTraits.get('mood');\n\tconst mouth = catTraits.get('mouth') || cadl.defaultCatTraits.get('mouth');\n\tconst whiskersVal = catTraits.get('whiskers') || cadl.defaultCatTraits.get('whiskers');\n\tconst tail = catTraits.get('tail') || cadl.defaultCatTraits.get('tail');\n\tconst earsRaw = cadl.catTraits.get('ears').get(ears);\n\tconst core = cadl.catTraits.get('mood').get(mood).charAt(0) + cadl.catTraits.get('mouth').get(mouth) + cadl.catTraits.get('mood').get(mood).charAt(2);\n\tconst wrappedFace = \"(\" + core + \")\";\n\tconst [leftW, rightW] = cadl.catTraits.get('whiskers').get(whiskersVal);\n\tconst prefix = leftW + \" \";\n\tconst suffix = \" \" + rightW;\n\tconst faceLineRaw = prefix + wrappedFace + suffix;\n\tconst headWidth = faceLineRaw.length;\n\n\t// Place ears centered over face structure (wrappedFace)\n\n\tconst faceStart = prefix.length;\n\tconst faceLen = wrappedFace.length;\n\tconst earsLen = earsRaw.length;\n\n\t// center ears over the face structure within the head width\n\t// derived from: 2*ear_start = 2*face_start + face_len - ears_len\n\tlet earStart = Math.floor((2 * faceStart + faceLen - earsLen) / 2);\n\tif (earStart < 0)\n\t\tearStart = 0;\n\n\tlet earsLineHead = \" \".repeat(earStart) + earsRaw;\n\tif (earsLineHead.length < headWidth) {\n\t\tearsLineHead = earsLineHead.padEnd(headWidth, ' ');\n\t}\n\n\t// Tail line\n\tconst tailFrag = cadl.catTraits.get('tail').get(tail);\n\tlet tailLineRaw = null;\n\tlet totalWidth = headWidth;\n\tif (tailFrag !== null) {\n\t\ttailLineRaw = tailFrag;\n\t\ttotalWidth = Math.max(headWidth, tailLineRaw.length);\n\t}\n\n\t// Final padding to total width\n\n\t// Center head (ears + face) within total_width\n\tconst headPad = Math.floor((totalWidth - headWidth) / 2);\n\tlet finalEars = \" \".repeat(headPad) + earsLineHead;\n\tfinalEars = finalEars.padEnd(totalWidth, ' ');\n\tlet finalFace = \" \".repeat(headPad) + faceLineRaw;\n\tfinalFace = finalFace.padEnd(totalWidth, ' ');\n\tconst lines = [finalEars, finalFace];\n\n\t// Tail right-aligned if present\n\tif (tailLineRaw !== null) {\n\t\tconst tailLine = tailLineRaw.padStart(totalWidth, ' ');\n\t\tlines.push(tailLine);\n\t}\n\n\treturn lines.join(\"\\n\");\n}"
+      }
     }
   ]
 }

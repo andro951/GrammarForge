@@ -26,17 +26,26 @@ let Grammar = class Grammar {
   }
   tokenize(source){return this.lexer.tokenize(source);}
   parse(source,options={}){return gfParse(this.compiled,source,{...this.options,...options});}
-  parseTokens(tokens,source='',options={}){return gfParse(this.compiled,source,{...this.options,...options,tokens});}
+  parseTokens(tokens,source='',options={}){
+    if(!Array.isArray(tokens))throw new TypeError('Tokens must be an array.');
+    const normalized=tokens.map(token=>{
+      const id=this.lexer.tokenIds.get(token?.type);
+      if(id===undefined)throw new TypeError(`Unknown token type: ${token?.type}`);
+      if(typeof token.raw!=='string'||!Number.isSafeInteger(token.start)||!Number.isSafeInteger(token.end)||token.start<0||token.end<token.start)throw new TypeError('Tokens require raw source text and valid source offsets.');
+      const definition=this.lexer.nodeDefinitions[id];
+      return token.definition===definition?token:new gfTokenNode(definition,token.raw,token.raw,token.start,token.end);
+    });
+    return gfParse(this.compiled,source,{...this.options,...options,tokens:normalized});
+  }
   setParseTokenFunction(type,fn){
     this.lexer.setParseTokenFunction(type,fn);
-    // A custom parser makes that token meaningful even without a grammar tag.
-    const mark=word=>{if(word.kind==='token'&&word.name===type)word.keep=true;if(word.kind==='group'){for(const exp of word.alternatives)for(const child of exp.words)mark(child);word.keep=word.alternatives.some(exp=>exp.words.some(x=>x.keep));}if(word.kind==='repeat'){mark(word.word);word.keep=word.word.keep;}};
-    for(const rule of this.rules)for(const exp of rule.alternatives)for(const word of exp.words)mark(word);
-    for(const exp of this.expressions)exp.captureCount=exp.words.reduce((total,word)=>total+(word.keep?1:0),0);
+    // Recompute the small static projection, including references to previously
+    // punctuation-only alias rules. Existing AST definitions remain immutable.
+    this.compiled.refreshCaptures();
     return this;
   }
   transform(ast,handlers=this.options.transforms||{},context) {
-    const lookup=key=>handlers instanceof Map?handlers.get(key):Object.prototype.hasOwnProperty.call(handlers,key)?handlers[key]:undefined;
+    const lookup=key=>Object.prototype.toString.call(handlers)==='[object Map]'?handlers.get(key):Object.prototype.hasOwnProperty.call(handlers,key)?handlers[key]:undefined;
     const visit=node=>{
       if(node===null)return null;
       if(Array.isArray(node))return node.map(visit);

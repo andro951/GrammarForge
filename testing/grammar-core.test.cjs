@@ -68,8 +68,20 @@ test('compiler rejects duplicate, missing, recursive and nullable-loop definitio
     ['root : N...<(N?)>\nN : /n/',/delimiter can match empty/],
     ['root : N\nN : /[/',/Unclosed regular expression/],
     ['root : N {print\nN : /n/',/Unclosed metadata/],
+    ['root :: N\nN : /n/',/Expected grammar term/],
   ];
   for(const [source,pattern] of invalid)assert.throws(()=>new GF.Grammar(source),pattern);
+});
+
+test('token streams can cross JSON and lexer-instance boundaries without stale token IDs',()=>{
+  const grammar=new GF.Grammar('root : INT\nUNUSED : /unused/\nINT : /[0-9]+/ (int)');
+  const source=' 42',tokens=JSON.parse(JSON.stringify(grammar.tokenize(source)));
+  assert.equal(grammar.transform(grammar.parseTokens(tokens,source)),42);
+  tokens[0].id=999;
+  assert.equal(grammar.transform(grammar.parseTokens(tokens,source)),42);
+  const external=new GF.Lexer([new GF.TokenDefinition('INT',/[0-9]+/,'int')]);
+  assert.equal(grammar.transform(grammar.parseTokens(external.tokenize(source),source)),42);
+  assert.throws(()=>grammar.parseTokens([{type:'INT',raw:'42',start:-1,end:1}],source),/offsets/);
 });
 
 test('alternatives backtrack without executing transforms and memoization is transparent',()=>{
@@ -111,9 +123,29 @@ test('token converters are independent across grammars and remain reentrant',()=
   const grammar=new GF.Grammar(source),other=new GF.Grammar(source);
   grammar.setParseTokenFunction('N',token=>Number(token.raw)*2);
   assert.deepEqual(grammar.transform(grammar.parse('1 2')),[2,4]);
-  assert.deepEqual(other.parse('1 2').children,[]);
+  assert.deepEqual(other.transform(other.parse('1 2')),['1','2']);
   grammar.setParseTokenFunction('N',token=>{assert.equal(other.tokenize('3')[0].raw,'3');return Number(token.raw);});
   assert.deepEqual(grammar.transform(grammar.parse('1 2')),[1,2]);
+});
+
+test('capture analysis drops punctuation aliases and preserves all-raw fallback values',()=>{
+  const grammar=new GF.Grammar('root : left INT right\nleft : LP\nright : RP\nLP : /\\(/\nRP : /\\)/\nINT : /[0-9]+/ (int)');
+  assert.equal(grammar.transform(grammar.parse('(2)')),2);
+  grammar.setParseTokenFunction('LP',token=>token.raw);
+  assert.deepEqual(grammar.transform(grammar.parse('(2)')),['(',2]);
+  const raw=new GF.Grammar('root : left right\nleft : A\nright : B\nA : /a/\nB : /b/');
+  assert.deepEqual(raw.transform(raw.parse('ab')),['a','b']);
+  const tokenTransform=new GF.Grammar('root : A\nA : /a/',{transforms:{'token:A':value=>value.toUpperCase()}});
+  assert.equal(tokenTransform.transform(tokenTransform.parse('a')),'A');
+});
+
+test('semantic role projections preserve grammar order, lists and optional groups',()=>{
+  const grammar=new GF.Grammar('root : exp INTO var (ELSE stmt)? (LP var... RP)?\nexp {exp} : INT\nvar {var} : NAME\nstmt {stmt} : INT {print}\nINTO : /into/\nELSE : /else/\nLP : /\\(/\nRP : /\\)/\nINT : /[0-9]+/ (int)\nNAME : /[a-z]+/ (KEEP)');
+  const ast=grammar.parse('2 into total else 3 (first,second)');
+  assert.deepEqual(ast.roles,['exp','var',{optional:'stmt'},{optional:{repeat:'var'}}]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ast)).roles,ast.roles);
+  assert.equal(ast.children[0].kind,'token');
+  assert.equal(ast.children[1].value,'total');
 });
 
 test('exact numeric token conversion uses RF source literals',()=>{

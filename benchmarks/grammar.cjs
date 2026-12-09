@@ -3,6 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const {performance}=require('node:perf_hooks');
+const {createHash}=require('node:crypto');
 const {loadReference,reference}=require('./reference.cjs');
 const fixture=require('../examples/fixtures/reference-grammars.json').fixtures[0];
 const median=values=>[...values].sort((a,b)=>a-b)[values.length>>1];
@@ -15,15 +16,20 @@ function measure(name,fn,iterations,samples=5){
   }
   return {name,medianMs:median(values),sampleMs:values,iterations};
 }
-function runGrammarBenchmarks({referenceDir,quick=false}={}){
+function runGrammarBenchmarks({referenceDir,quick=false,only=null,memory:trueMemory=true}={}){
   const old=loadReference(referenceDir);
   require('../vendor/reaction-forge/reactionForge.js');
   const context=vm.createContext({ReactionForge:globalThis.ReactionForge,console,performance});
-  vm.runInContext(fs.readFileSync(path.join(__dirname,'../dist/grammarForge.js'),'utf8'),context);
+  const bundle=fs.readFileSync(path.join(__dirname,'../dist/grammarForge.js'),'utf8');
+  vm.runInContext(bundle,context);
+  const grammarManifest=require('../src/grammar/manifest.json');
+  const sourceHash=createHash('sha256');
+  for(const file of grammarManifest.files)sourceHash.update(file+'\0').update(fs.readFileSync(path.join(__dirname,'../src/grammar',file)));
   const GF=context.GrammarForge,grammar=new GF.Grammar(fixture.grammar);
   const small='let a = 3; print(a * 2 + 1);',line='let a = (1 + 2) * 3; print(a);\n';
   const rows=[];
   const pair=(name,baseline,rebuilt,iterations)=>{
+    if(only&&!only.includes(name))return;
     const before=measure(name,baseline,iterations,quick?3:5),after=measure(name,rebuilt,iterations,quick?3:5);
     rows.push({name,baselineMs:before.medianMs,rebuiltMs:after.medianMs,speedup:before.medianMs/after.medianMs,baselineSamples:before.sampleMs,rebuiltSamples:after.sampleMs});
   };
@@ -36,7 +42,7 @@ function runGrammarBenchmarks({referenceDir,quick=false}={}){
     pair('parse-'+size,()=>old.ZonGrammar.gf.parse(source),()=>grammar.parse(source),iterations);
   }
   const memory=[];
-  if(global.gc){
+  if(global.gc&&trueMemory){
     // Warm and measure in a fresh collection window; retain a live reference
     // through the post-GC measurement so the optimizer cannot discard results.
     for(const [label,parse] of [['baseline',()=>old.ZonGrammar.gf.parse(small)],['rebuilt-compact',()=>grammar.parse(small)],['rebuilt-full',()=>grammar.parse(small,{compact:false})]]){
@@ -49,7 +55,7 @@ function runGrammarBenchmarks({referenceDir,quick=false}={}){
       held.length=0;global.gc();
     }
   }
-  return {reference:reference.revision,node:process.version,platform:process.platform,architecture:process.arch,method:'Both implementations in separate Node vm contexts; five-sample median, warmed kernels; no timing assertions.',rows,memory};
+  return {reference:reference.revision,node:process.version,platform:process.platform,architecture:process.arch,measuredAt:new Date().toISOString(),grammarSourceSha256:sourceHash.digest('hex'),bundleSha256:createHash('sha256').update(bundle).digest('hex'),method:`Both implementations in separate Node vm contexts; ${quick?'three':'five'}-sample median, warmed kernels; no timing assertions.`,rows,memory};
 }
 module.exports={runGrammarBenchmarks,measure};
-if(require.main===module)console.log(JSON.stringify(runGrammarBenchmarks({quick:process.argv.includes('--quick')}),null,2));
+if(require.main===module)console.log(JSON.stringify(runGrammarBenchmarks({quick:process.argv.includes('--quick'),only:process.argv.find(x=>x.startsWith('--only='))?.slice(7).split(',')??null,memory:!process.argv.includes('--no-memory')}),null,2));

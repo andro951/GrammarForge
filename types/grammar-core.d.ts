@@ -27,7 +27,15 @@ declare namespace GrammarForge {
     readonly end: number;
     toJSON(): object;
   }
+  interface TokenInput {
+    readonly type: string;
+    readonly raw: string;
+    readonly start: number;
+    readonly end: number;
+    readonly id?: number;
+  }
   type SyntaxValue = RuleNode | TokenNode | SyntaxValue[] | null;
+  type CaptureRole = string | null | readonly CaptureRole[] | {readonly optional: CaptureRole} | {readonly repeat: CaptureRole};
   interface RuleNode {
     readonly kind: 'rule';
     readonly rule: string;
@@ -36,6 +44,7 @@ declare namespace GrammarForge {
     readonly metadata: readonly string[];
     readonly alternative: number;
     readonly expression: string;
+    readonly roles: readonly CaptureRole[];
     readonly children: readonly SyntaxValue[];
     readonly start: number;
     readonly end: number;
@@ -100,7 +109,7 @@ declare namespace GrammarForge {
     allowFunctionRecursion: boolean;
     tokenize(source: string): TokenNode<string>[];
     parse(source: string, options?: ParseOptions): RuleNode;
-    parseTokens(tokens: readonly TokenNode<string>[], source: string, options?: ParseOptions): RuleNode;
+    parseTokens(tokens: readonly TokenInput[], source: string, options?: ParseOptions): RuleNode;
     transform<C = unknown>(ast: SyntaxValue, handlers?: Record<string, GrammarTransform<C>> | Map<string, GrammarTransform<C>>, context?: C): unknown;
     setParseTokenFunction(type: string, fn: TokenParser): this;
     disableRecursion(): this;
