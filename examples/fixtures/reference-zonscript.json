@@ -1,0 +1,319 @@
+{
+  "repository": "andro951/GrammarForgeTesting",
+  "revision": "93050f52ae509511b6112c2878e7bd9dcf42b27d",
+  "path": "zonScript/zonScript.js",
+  "programs": [
+    {
+      "index": 0,
+      "source": "\nTriggers: Manual\n---\n{\n    let a = 3;\n    print(a);\n}\n{\n    let a = 5;\n    print(a);\n}\n",
+      "expected": [
+        3,
+        5
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 1,
+      "source": "\nTriggers: Manual\n---\nprint(3 * 2);\n",
+      "expected": [
+        6
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 2,
+      "source": "\nTriggers: Manual\n---\n# Calculate the result of an expression\nlet a = 3;\nlet x = 5.25e1 + a * (- 2 + - - - 8)^2;   \n\n// This is a comment\n/*\nThis is a block comment.\nWith multiple lines\n*/\nprint(x);\n",
+      "expected": [
+        352.5
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 3,
+      "source": "\nTriggers: Manual\n---\nlet a = 5;\nif (a == 5) {\n    print(5);\n}\n\nprint(1);\n",
+      "expected": [
+        5,
+        1
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 4,
+      "source": "\nTriggers: Manual\n---\nlet a = 3;\nif (a == 5) {\n    print(5);\n}\n\nprint(1);\n",
+      "expected": [
+        1
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 5,
+      "source": "\nTriggers: Manual\n---\nlet a = 5;\nif (a == 5) {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+      "expected": [
+        5,
+        1
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 6,
+      "source": "\nTriggers: Manual\n---\nlet a = 3;\nif (a == 5) {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+      "expected": [
+        2,
+        1
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 7,
+      "source": "\nTriggers: Manual\n---\nlet a = 3;\nif a == 5 {\n    print(5);\n}\nelse {\n    print(2);\n}\n\nprint(1);\n",
+      "expected": [
+        2,
+        1
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 8,
+      "source": "\nTriggers: Manual\n---\nlet a = 5;\nlet b = 10;\nlet c = 3;\nprint(a - b + c);\n",
+      "expected": [
+        -2
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 9,
+      "source": "\nTriggers: Manual\n---\nlet a = 2;\nlet b = 3;\nlet c = 5;\nprint(a ^ b ^ c);\n",
+      "expected": [
+        1.4134776518227075e+73
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 10,
+      "source": "\nTriggers: Manual\n---\nlet a;\nif (true) {\n    a = 5;\n}\nelse {\n    a = 10;\n}\n\nprint(a);\n",
+      "expected": [
+        5
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 11,
+      "source": "\nTriggers: Manual\n---\na = 1\nif a <= 2\n    a = a + 2\n\nprint(a);\n",
+      "expected": [
+        3
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 12,
+      "source": "\nTriggers: Manual\n---\nprint(1);\nprint(2);\n@testAction\n@testAction()\n@testAction;\n@testAction();\n@testAction2(2, 1, 4);\n@testAction2(24, 18, 34)\nprint(3);\n",
+      "expected": [
+        1,
+        2,
+        3
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 13,
+      "source": "\nTriggers: Manual\n---\ntestVar = 42\nprint(testVar)\n",
+      "expected": [
+        42
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 14,
+      "source": "\nTriggers: Manual\n---\n@testAction2 (24, 18, 34)\nprint 42\n",
+      "expected": [
+        42
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 15,
+      "source": "\nTitle: Test Foreach\nDescription: A description for the foreach test.\nbut it can be on both lines.\nTriggers: Manual\n---\nforeach (item in TestGlobalIterable) {\n    print(item);\n}\n",
+      "expected": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "variables": [
+        [
+          "TestGlobalIterable",
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        ]
+      ],
+      "variableGetters": null
+    },
+    {
+      "index": 16,
+      "source": "\nTriggers: Manual\n---\nforeach (item in TestGlobalIterable) {\n    print(item);\n}\n",
+      "expected": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "variables": [
+        [
+          "TestGlobalIterable",
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        ]
+      ],
+      "variableGetters": null
+    },
+    {
+      "index": 17,
+      "source": "\nTriggers: Manual\n---\nforeach (item in TestGlobalIterable) do\n    print(item);\nend\n",
+      "expected": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "variables": [
+        [
+          "TestGlobalIterable",
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        ]
+      ],
+      "variableGetters": null
+    },
+    {
+      "index": 18,
+      "source": "\nTriggers: Manual\n---\nforeach (item in TestGlobalIterable) begin\n    print(item);\nend\n",
+      "expected": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "variables": [
+        [
+          "TestGlobalIterable",
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        ]
+      ],
+      "variableGetters": null
+    },
+    {
+      "index": 19,
+      "source": "\nTriggers: Manual\n---\na = @testAction available\nprint(a);\n",
+      "expected": [
+        true
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 20,
+      "source": "\nTriggers: Manual\n---\nif @testAction3 available\n    print 1\nelse\n    print 2\n",
+      "expected": [
+        2
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 21,
+      "source": "\nTriggers: Manual\n---\nif @testAction3? then\n    print 1\nelse\n    print 2\n",
+      "expected": [
+        2
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 22,
+      "source": "\nTriggers: Manual\n---\na = @testAction3?\nif a then {\n    @testAction3\n    print 1\n}\nelse\n    print 2\n",
+      "expected": [
+        2
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 23,
+      "source": "\nTriggers: Manual\n---\na = @testAction?\nif a then {\n    @testAction\n    print 1\n}\nelse\n    print 2\n",
+      "expected": [
+        1
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 24,
+      "source": "\nTriggers: Manual\n---\nprint(@testSpend?(2 + 2));\nprint(@testSpend available(4, 2));\n",
+      "expected": [
+        true,
+        false
+      ],
+      "variables": [],
+      "variableGetters": null
+    },
+    {
+      "index": 25,
+      "source": "\nTriggers: Manual\n---\nprint(\"Test string\");\n",
+      "expected": [
+        "Test string"
+      ],
+      "variables": [],
+      "variableGetters": null
+    }
+  ],
+  "checkpoint": {
+    "path": "testing/scriptCheckpointTesting.js",
+    "drawSource": "Triggers: Manual\n---\n@BeginDraw();\nforeach (i in Draws) {\n    if (i > 0) {\n        @LookAtTop(2);\n        let first = @Decide(\"player\", \"Which card comes first?\", TopCards);\n        @PutFirst(first);\n        @MoveTopToHand();\n    }\n}\n@FinishDraw();\n",
+    "parameterMigration": {
+      "Draws": "draws",
+      "Choices": "choices",
+      "Data": "data",
+      "Options": "options"
+    }
+  }
+}

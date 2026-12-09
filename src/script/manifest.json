@@ -1,0 +1,4 @@
+{
+  "files": ["common.js", "tagged.js", "compiler.js", "execution.js", "language.js", "forge.js"],
+  "exports": ["ScriptError", "PlayerDecision", "ScriptForge", "ScriptProgram", "ScriptExecution"]
+}
