@@ -1,0 +1,30 @@
+{
+  "acceptedSourceCommit": "45f3081fbd6e0bd6b5ca26a1acc25d2820527243",
+  "rfSourceCommit": "2a51930ceb1fe023628b47764bebed6b6c6238e4",
+  "rfSourceTree": "4fbca008b98f461c8be0653ae1c72c4424c300ef",
+  "rfBundleSha256": "96e4411b1e0cc20a06adf8aed111b81562f2c55a3a402dc7df7ef4357e3de9be",
+  "bundleSha256": "f8d23691556dd72e7a0710c6676c89a098d4709612016e4eb8f34652026fe609",
+  "rfTypesSha256": "d424e8b02dd97258e8b843f8922be9e6254aa1478a7ff711d348ad74e8f194e4",
+  "node": "v24.22.3",
+  "platform": "linux",
+  "architecture": "x64",
+  "typescript": "5.9.3",
+  "playwright": "1.62.1",
+  "browser": "packaged Chromium 152.0.0",
+  "nodeTests": 108,
+  "types": "passed",
+  "browserTests": 1,
+  "viewports": [
+    {
+      "width": 1440,
+      "height": 1100
+    },
+    {
+      "width": 390,
+      "height": 844
+    }
+  ],
+  "deterministicBuild": "node build.js --check passed",
+  "candidatePreload": false,
+  "rfCI": "https://github.com/andro951/ReactionForge/actions/runs/48329626254"
+}

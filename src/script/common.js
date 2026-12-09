@@ -1,10 +1,11 @@
 // ScriptForge compiles once; a run owns only lexical slots, operand stacks and PCs.
-const sfUninitialized = Object.freeze({ kind: 'ScriptForge.uninitialized' });
+const sfUninitialized = Object.freeze([]);
 const sfLocalName = /^[a-z][A-Za-z0-9_$]*$/;
 const sfGlobalName = /^[A-Z][A-Za-z0-9_$]*$/;
 const sfName = /^[A-Za-z][A-Za-z0-9_$]*$/;
 const sfEmptyNode = Object.freeze({ empty: true, exec: () => undefined });
 const sfOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const sfEmptyBindings=Object.freeze({});
 const sfArray = (value, label = 'Array') => {
   if (!Array.isArray(value) || Reflect.ownKeys(value).length !== value.length + 1)
     throw new TypeError(`${label} must be a dense array without extra properties.`);
@@ -65,8 +66,46 @@ const sfOps = Object.freeze({ CONST: 0, LOAD: 1, GLOBAL: 2, FUNCTION: 3, INIT: 4
   ACTION: 24, AVAILABLE: 25, DECIDE: 26, YIELD: 27, ITER_INIT: 28, ITER_NEXT: 29, ITER_CLOSE: 30,
   CUSTOM: 31, UPDATE: 32, CALLNAME: 33, NOTNULL: 34, OPERATOR: 35 });
 
-const sfDeepFreeze = value => {
-  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
-  for (const child of Object.values(value)) sfDeepFreeze(child);
+const sfDeepFreeze = (value, seen = new Set()) => {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value) || seen.has(value)) return value;
+  seen.add(value);
+  for (const child of Object.values(value)) sfDeepFreeze(child, seen);
   return Object.freeze(value);
+};
+
+// RF has already admitted every field and array element in a decoded graph.
+// Continuation validation checks its schema without revalidating descriptors.
+const sfDecodedFields = (value, fields, label = 'compiled script checkpoint') => {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(value)) ||
+      Object.keys(value).length !== fields.length || fields.some(key => !sfOwn(value, key)))
+    throw new TypeError(`Invalid ${label} fields.`);
+  return value;
+};
+const sfDecodedArray = value => {
+  if (!Array.isArray(value)) throw new TypeError('Invalid compiled script checkpoint array.');
+  return value;
+};
+const sfObjectValue = value => value !== null && (typeof value === 'object' || typeof value === 'function');
+const sfInstructionFragments = new WeakMap();
+const sfSyntaxIdentity = node => {
+  if(node===null)return null;
+  if(Array.isArray(node))return node.map(sfSyntaxIdentity);
+  if(node.kind==='token')return {kind:node.kind,type:node.type,tag:node.tag,raw:node.raw,value:node.value,start:node.start,end:node.end};
+  return {kind:node.kind,rule:node.rule,ruleTag:node.ruleTag,tag:node.tag,metadata:node.metadata,alternative:node.alternative,expression:node.expression,roles:node.roles,children:node.children.map(sfSyntaxIdentity),start:node.start,end:node.end};
+};
+const sfOwnSyntax = (ast, portable) => {
+  const data=sfSyntaxIdentity(ast);
+  if(portable)return sfDeepFreeze(RF.SnapshotCodec.cloneGraph(data));
+  // Nonportable token values may deliberately be host objects. Own/freeze
+  // syntax wrappers while preserving that explicit borrowed value behavior.
+  const freeze=node=>{
+    if(node===null)return node;
+    if(Array.isArray(node)){node.forEach(freeze);return Object.freeze(node);}
+    if(node.children)freeze(node.children);
+    if(node.metadata&&typeof node.metadata==='object')node.metadata=sfDeepFreeze(RF.SnapshotCodec.cloneGraph(node.metadata));
+    if(node.roles&&typeof node.roles==='object')node.roles=sfDeepFreeze(RF.SnapshotCodec.cloneGraph(node.roles));
+    return Object.freeze(node);
+  };
+  return freeze(data);
 };

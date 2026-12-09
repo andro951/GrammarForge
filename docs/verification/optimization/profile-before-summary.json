@@ -1,0 +1,212 @@
+[
+  {
+    "function": "snapshotCollectionArray",
+    "file": "reactionForge.js",
+    "line": 4866,
+    "selfMs": 1105.857
+  },
+  {
+    "function": "graphDataArray",
+    "file": "reactionForge.js",
+    "line": 5675,
+    "selfMs": 1027.656
+  },
+  {
+    "function": "_drive",
+    "file": "grammarForge.js",
+    "line": 1295,
+    "selfMs": 684.245
+  },
+  {
+    "function": "sfEnvironment",
+    "file": "grammarForge.js",
+    "line": 1190,
+    "selfMs": 596.369
+  },
+  {
+    "function": "decodeSnapshotGraph",
+    "file": "reactionForge.js",
+    "line": 5701,
+    "selfMs": 564.956
+  },
+  {
+    "function": "_prepareCheckpoint",
+    "file": "grammarForge.js",
+    "line": 1484,
+    "selfMs": 511.276
+  },
+  {
+    "function": "run",
+    "file": "grammarForge.js",
+    "line": 1265,
+    "selfMs": 435.852
+  },
+  {
+    "function": "(garbage collector)",
+    "file": "",
+    "line": 0,
+    "selfMs": 386.686
+  },
+  {
+    "function": "visit",
+    "file": "grammarForge.js",
+    "line": 1426,
+    "selfMs": 375.422
+  },
+  {
+    "function": "cloneSnapshotGraph",
+    "file": "reactionForge.js",
+    "line": 5649,
+    "selfMs": 240.483
+  },
+  {
+    "function": "save",
+    "file": "grammarForge.js",
+    "line": 1483,
+    "selfMs": 190.362
+  },
+  {
+    "function": "start",
+    "file": "grammarForge.js",
+    "line": 1218,
+    "selfMs": 178.602
+  },
+  {
+    "function": "encodeSnapshotGraph",
+    "file": "reactionForge.js",
+    "line": 5619,
+    "selfMs": 133.544
+  },
+  {
+    "function": "snapshotGraphDataValue",
+    "file": "reactionForge.js",
+    "line": 5613,
+    "selfMs": 116.824
+  },
+  {
+    "function": "sfFields",
+    "file": "grammarForge.js",
+    "line": 687,
+    "selfMs": 116.286
+  },
+  {
+    "function": "sfArray",
+    "file": "grammarForge.js",
+    "line": 677,
+    "selfMs": 109.96
+  },
+  {
+    "function": "_inspect",
+    "file": "reactionForge.js",
+    "line": 11063,
+    "selfMs": 105.266
+  },
+  {
+    "function": "transaction",
+    "file": "reactionForge.js",
+    "line": 4376,
+    "selfMs": 87.515
+  },
+  {
+    "function": "recordStateChange",
+    "file": "reactionForge.js",
+    "line": 4196,
+    "selfMs": 79.92
+  },
+  {
+    "function": "sfClosure",
+    "file": "grammarForge.js",
+    "line": 1194,
+    "selfMs": 72.645
+  },
+  {
+    "function": "(program)",
+    "file": "",
+    "line": 0,
+    "selfMs": 56.693
+  },
+  {
+    "function": "VariableBase",
+    "file": "reactionForge.js",
+    "line": 1413,
+    "selfMs": 54.074
+  },
+  {
+    "function": "copyPendingChanges",
+    "file": "reactionForge.js",
+    "line": 4266,
+    "selfMs": 51.781
+  },
+  {
+    "function": "",
+    "file": "grammarForge.js",
+    "line": 1435,
+    "selfMs": 49.441
+  },
+  {
+    "function": "now",
+    "file": "",
+    "line": 0,
+    "selfMs": 43.883
+  },
+  {
+    "function": "wrapSafe",
+    "file": "loader",
+    "line": 1819,
+    "selfMs": 43.867
+  },
+  {
+    "function": "_definition",
+    "file": "grammarForge.js",
+    "line": 1283,
+    "selfMs": 40.668
+  },
+  {
+    "function": "",
+    "file": "grammarForge.js",
+    "line": 690,
+    "selfMs": 40.429
+  },
+  {
+    "function": "",
+    "file": "reactionForge.js",
+    "line": 11099,
+    "selfMs": 38.633
+  },
+  {
+    "function": "_decodeState",
+    "file": "grammarForge.js",
+    "line": 1436,
+    "selfMs": 37.962
+  },
+  {
+    "function": "resolveVariableType",
+    "file": "reactionForge.js",
+    "line": 1393,
+    "selfMs": 37.151
+  },
+  {
+    "function": "requireOperationFunction",
+    "file": "reactionForge.js",
+    "line": 3920,
+    "selfMs": 36.625
+  },
+  {
+    "function": "failedRequirements",
+    "file": "reactionForge.js",
+    "line": 10614,
+    "selfMs": 32.884
+  },
+  {
+    "function": "_deliver",
+    "file": "reactionForge.js",
+    "line": 2417,
+    "selfMs": 31.523
+  },
+  {
+    "function": "decodeGraph",
+    "file": "reactionForge.js",
+    "line": 5752,
+    "selfMs": 27.05
+  }
+]

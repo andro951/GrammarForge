@@ -16,10 +16,13 @@ declare namespace GrammarForge {
   }
   interface ScriptDecision { readonly id: number; readonly prompt: string; readonly choices: readonly string[]; }
   interface ScriptCheckpoint {
-    readonly version: 1;
-    /** SHA-256 of source, grammar, parameters, compiler contract and explicit host version. */
+    readonly version: 2;
+    /** SHA-256 of source, lowered semantics, RF value graphs, compiler contract and explicit host version. */
     readonly program: string;
     readonly state: ReactionForge.PortableValueGraph;
+    /** Validated RF graph node indices for continuation-owned runtime records. */
+    readonly environments: readonly number[];
+    readonly closures: readonly number[];
   }
   interface ScriptMetadata {
     readonly title?: string; readonly description?: string; readonly author?: string;
@@ -40,6 +43,14 @@ declare namespace GrammarForge {
     returnsValue?: boolean;
     description?: string;
   }
+  interface ScriptCommandBinding<C, Context, Input, Plan, Result> {
+    readonly command: ReactionForge.Command<Context, Input, Plan, Result>;
+    /** Synchronous read-only adaptation; the command owns all admission checks. */
+    arguments?(args: readonly unknown[], context: ScriptActionContext<C>): Input;
+    context?(context: ScriptActionContext<C>): Context;
+    parameters?: readonly ScriptActionParameter[];
+    returnsValue?: boolean;
+  }
   interface ScriptForgeOptions<C = unknown> {
     globals?: ReactionForge.GlobalVariableRegistry;
     functions?: Record<string, NativeScriptFunction> | ReadonlyMap<string, NativeScriptFunction>;
@@ -55,6 +66,12 @@ declare namespace GrammarForge {
     maxExecutionTime?: number; now?: () => number; trigger?: string | null;
     /** Borrow host references for synchronous/transient work; disables portable checkpoints. */
     borrowInputs?: boolean;
+    /** Retained runs participate in rollback/replay; transient runs must finish synchronously. */
+    lifetime?: 'retained' | 'transient';
+    /** Defaults to true for start/createExecution, false for run unless now is supplied. */
+    measureTime?: boolean;
+    /** Transient-only output suppression. Retained continuations always preserve output. */
+    captureOutput?: boolean;
   }
   interface ScriptInstruction {
     readonly op: number; readonly position: number; readonly stack: number; readonly layout: number;
@@ -74,18 +91,22 @@ declare namespace GrammarForge {
     readonly parameters: readonly string[]; readonly numericType: ScriptNumericType; readonly hostVersion: string;
     readonly portable: boolean; readonly allowRecursion: boolean; readonly metadata: ScriptMetadata;
     readonly functions: readonly ScriptFunctionPlan[]; readonly layouts: readonly ScriptLayout[];
+    readonly fragments: readonly ScriptFunctionPlan[]; readonly literals: readonly unknown[];
     readonly hasEffects: boolean; readonly hasCustom: boolean;
     readonly id: string | null;
     /** Computes the reusable portable identity. Execution itself does not require awaiting this. */
     prepare(): Promise<this>;
     createExecution(options?: ScriptExecutionOptions<C>): ScriptExecution<T, C>;
     start(bindings?: ScriptBindings, options?: ScriptExecutionOptions<C>): ScriptExecution<T, C>;
+    /** Temporary synchronous execution. Journals gameplay changes, releases interpreter state. */
+    run(bindings?: ScriptBindings, options?: Omit<ScriptExecutionOptions<C>, 'lifetime'>): T | undefined;
     restore(checkpoint: ScriptCheckpoint | string, options?: ScriptExecutionOptions<C>): ScriptExecution<T, C>;
     load(checkpoint: ScriptCheckpoint | string, options?: ScriptExecutionOptions<C>): ScriptExecution<T, C>;
   }
   class ScriptExecution<T = unknown, C = unknown> implements ReactionForge.SnapshotSource {
     constructor(program: ScriptProgram<T, C>, options?: ScriptExecutionOptions<C>);
     readonly program: ScriptProgram<T, C>; readonly forge: ScriptForge<C>; readonly context: C;
+    readonly lifetime: 'retained' | 'transient';
     readonly status: ScriptStatus; readonly result: T | undefined; readonly output: readonly unknown[];
     readonly instructionsExecuted: number; readonly workTime: number; readonly error: unknown;
     readonly yielded: unknown;
@@ -150,6 +171,7 @@ declare namespace GrammarForge {
     defineFunction<A extends unknown[], R>(name: string, callback: (...args: A) => R): () => unknown;
     defineAction<A extends readonly unknown[], R>(name: string, definition: ScriptActionDefinition<C, A, R>): ReactionForge.Command<ScriptActionContext<C>, A, A, R>;
     defineAction<A, P, R>(name: string, command: ReactionForge.Command<ScriptActionContext<C>, A, P, R>): ReactionForge.Command<ScriptActionContext<C>, A, P, R>;
+    defineAction<Context, Input, Plan, Result>(name: string, binding: ScriptCommandBinding<C, Context, Input, Plan, Result>): ReactionForge.Command<Context, Input, Plan, Result>;
     defineScriptAction(name: string, action: (args: readonly unknown[], context: ScriptActionContext<C>) => unknown, available?: (args: readonly unknown[]) => boolean, description?: string, parameters?: readonly ScriptActionParameter[] | null): ReactionForge.Command;
     actionAvailable(name: string, args?: readonly unknown[], execution?: ScriptExecution<unknown, C> | null): boolean;
     scriptActionAvailable(name: string, args?: readonly unknown[]): boolean;

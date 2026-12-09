@@ -1,0 +1,13 @@
+{
+  "archive": "grammar-forge-1.0.0.tgz",
+  "archiveSha256": "af34f18871850ef7c501d0386bfed0c08dca5d1b0361357015fa3c86bf465203",
+  "result": {
+    "node": "v24.22.3",
+    "sharedRF": true,
+    "checkpointVersion": 2,
+    "result": 2,
+    "rfVersion": "0.4.0",
+    "gfVersion": "1.0.0"
+  },
+  "scope": "Packed package required in a fresh Node process; shared foundation identity, portable save/restore and temporary run smoke."
+}

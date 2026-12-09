@@ -1,0 +1,162 @@
+{
+  "node": "v24.22.3",
+  "platform": "linux",
+  "architecture": "x64",
+  "measuredAt": "2026-12-09T14:52:16.310Z",
+  "bundleSha256": "f3851e93a20b25bbcfc59ca810b97802a5806a162d31a5bf1f008907af613e53",
+  "rfBundlePath": "/workspace/scratch/59bb67c096cd/ReactionForge/dist/reactionForge.js",
+  "rfBundleSha256": "96e4411b1e0cc20a06adf8aed111b81562f2c55a3a402dc7df7ef4357e3de9be",
+  "method": "Five independent warmed samples, 20000 operations per sample. Same compiled plan and bindings; each kernel receives a separate monomorphic loop. Retained start owns a resumable/replayable execution with output and clock diagnostics. Transient run owns temporary locals, returns the result, rejects suspension atomically and disposes; gameplay actions still use RF command admission/transactions. Default input ownership is preserved in both. No timing assertions.",
+  "rows": [
+    {
+      "name": "constant",
+      "retained": {
+        "medianMs": 0.0009958619499999997,
+        "samplesMs": [
+          0.0009958619499999997,
+          0.0010111996500000004,
+          0.0007973164999999995,
+          0.0009791466000000015,
+          0.001039226400000001
+        ],
+        "iterations": 20000
+      },
+      "transient": {
+        "medianMs": 0.00044758870000000003,
+        "samplesMs": [
+          0.0009388660500000014,
+          0.0007382977999999981,
+          0.00040236775000000193,
+          0.00044758870000000003,
+          0.000402953100000002
+        ],
+        "iterations": 20000
+      }
+    },
+    {
+      "name": "scalar-parameter",
+      "retained": {
+        "medianMs": 0.0021951438999999995,
+        "samplesMs": [
+          0.002917962,
+          0.0024599319499999978,
+          0.002042100400000004,
+          0.0021951438999999995,
+          0.0017823576000000059
+        ],
+        "iterations": 20000
+      },
+      "transient": {
+        "medianMs": 0.001153410550000001,
+        "samplesMs": [
+          0.001153410550000001,
+          0.0010445700500000044,
+          0.0011967528000000015,
+          0.001076193349999994,
+          0.0018760580000000005
+        ],
+        "iterations": 20000
+      }
+    },
+    {
+      "name": "native-scalar",
+      "retained": {
+        "medianMs": 0.00313168495000001,
+        "samplesMs": [
+          0.004620412999999996,
+          0.003087003350000009,
+          0.0027931662500000017,
+          0.00313168495000001,
+          0.005256073450000008
+        ],
+        "iterations": 20000
+      },
+      "transient": {
+        "medianMs": 0.0013618198499999949,
+        "samplesMs": [
+          0.001149068049999994,
+          0.0013618198499999949,
+          0.0015734547499999963,
+          0.0011032011999999895,
+          0.0016572861000000102
+        ],
+        "iterations": 20000
+      }
+    },
+    {
+      "name": "bound-command",
+      "retained": {
+        "medianMs": 0.005120407950000004,
+        "samplesMs": [
+          0.005120407950000004,
+          0.005362059199999999,
+          0.005407652099999996,
+          0.004693498649999992,
+          0.004835977500000013
+        ],
+        "iterations": 20000
+      },
+      "transient": {
+        "medianMs": 0.0032289092999999865,
+        "samplesMs": [
+          0.0036123759500000007,
+          0.0034503088499999875,
+          0.003225248549999992,
+          0.0030733174999999844,
+          0.0032289092999999865
+        ],
+        "iterations": 20000
+      }
+    },
+    {
+      "name": "owned-record",
+      "retained": {
+        "medianMs": 0.009071752449999986,
+        "samplesMs": [
+          0.007045983000000024,
+          0.0077426425999999994,
+          0.009071752449999986,
+          0.011127107000000023,
+          0.01199347340000004
+        ],
+        "iterations": 20000
+      },
+      "transient": {
+        "medianMs": 0.005058885049999981,
+        "samplesMs": [
+          0.004331415649999963,
+          0.005058885049999981,
+          0.013014753299999984,
+          0.0050618678000000274,
+          0.00452910324999998
+        ],
+        "iterations": 20000
+      }
+    },
+    {
+      "name": "recursive",
+      "retained": {
+        "medianMs": 0.010045382749999998,
+        "samplesMs": [
+          0.010045382749999998,
+          0.009177274350000016,
+          0.009860789800000021,
+          0.011749382199999991,
+          0.010620163649999995
+        ],
+        "iterations": 20000
+      },
+      "transient": {
+        "medianMs": 0.0077083811500000135,
+        "samplesMs": [
+          0.0077083811500000135,
+          0.007466434850000042,
+          0.007537657499999932,
+          0.008725794849999967,
+          0.010610261900000023
+        ],
+        "iterations": 20000
+      }
+    }
+  ]
+}

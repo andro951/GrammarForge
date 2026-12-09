@@ -35,6 +35,33 @@ Parameters are explicit, distinct lowercase names. Start bindings can be an ordi
 
 Useful compilation options are `parameters`, `numericType`, `grammar`, `hostVersion`, `portable`, `allowRecursion`, and `allowShadowing`. Programs compiled directly through `ScriptForge` default to portable execution with recursion enabled and shadowing disabled. Execution options can select another compatible `forge`, an application `context`, instruction/call/time limits, a profiling clock, or borrowed host inputs. The immutable plan is shared; these per-run choices do not rewrite it.
 
+### Temporary and retained execution
+
+Use `program.run(bindings, options)` for a calculation or synchronous effect whose interpreter state is no longer needed after the call:
+
+```js
+const amount = reward.run({amount: 2});
+// Returns 17 and releases the temporary interpreter state.
+
+const receipt = RF.transaction(() => reward.run({amount: 1}));
+receipt.journal.undo(); // Reverts the RF gold change.
+```
+
+Both entry points use the same compiled instructions and VM. Their ownership contracts differ:
+
+| Entry point | Interpreter lifetime | Output and time diagnostics | Suspension and persistence |
+| --- | --- | --- | --- |
+| `program.run()` | Temporary; returns the result and disposes its execution | Output collection and wall-clock measurement disabled by default | Must finish synchronously; rejects a yield or decision inside the segment's rollback boundary |
+| `program.start()` or `createExecution()` | Retained until the host releases or disposes it; continuation participates in an enclosing RF journal | Output retained; wall-clock measurement enabled by default | Supports yield, decisions, checkpoint/restore and RF snapshot tracking |
+
+`run` keeps RF command admission, gameplay transactions, nested savepoints, dependency discovery, and instruction/call/time limits. Its temporary continuation is not added to gameplay undo history. This prevents a journal from retaining a completed interpreter that the caller intended to discard. A script invoked as an RF calculation can read dependencies, while RF's calculation guard rejects authoritative writes. Set `measureTime: true` or supply `now` to collect time diagnostics; a finite `maxExecutionTime` always enables clock checks. The low-level `{lifetime: 'transient'}` execution option exposes the same synchronous contract when an adapter needs an execution handle during the call.
+
+Input ownership is independent of execution lifetime. `run` and `start` both copy ordinary input graphs by default. Deliberately pass `{borrowInputs: true}` for arbitrary host objects or in-place host mutation; that execution cannot checkpoint. The application `context` is the configured borrowed host context and is not serialized as part of a continuation.
+
+Retained portable execution owns its mutable state. Reading `yielded`, `result`, or `output` produces a detached graph; aliases within one returned graph remain aliases. Native functions, action callbacks, getters, and custom operators can modify their received values synchronously. At a committed segment boundary, state that crossed such a host boundary is detached once so a callback retaining an argument cannot later modify the saved continuation. Checkpoint capture is also detached. The explicit borrowed-input and nonportable modes retain their host ownership contract.
+
+Portable authored IR literals are copied and frozen when compiled. Each execution lazily owns one literal graph, including shared references and cycles, even across custom callback fragments. A closure returned by a temporary or retained execution can be supplied to another execution of the same program; its captured slots are copied and retain initialized/uninitialized distinctions. A closure from another compiled program is rejected instead of being reinterpreted under unrelated function IDs. The JavaScript callback implementations themselves remain host-owned behavior governed by `hostVersion`.
+
 ### Names and scopes
 
 Identifiers beginning with an uppercase letter resolve through the authoritative RF global registry. `Gold` reads the currently registered variable, and `Gold = value` writes that variable. Replacement, removal, and re-registration affect existing compiled programs; the program does not retain an obsolete variable or copy the registry on every run. Register globals before an execution needs them.
@@ -120,6 +147,20 @@ The action context contains `{host, execution, program, forge}`. `host` is the c
 
 Ordinary action definitions discard callback return values. Set `returnsValue: true` explicitly for an action intended to produce a script value. Passing an existing `RF.Command` to `defineAction` keeps the command as the action implementation and exposes its result. `actionAvailable(name, args)` and `runAction(name, args)` are the host-side equivalents. `defineScriptAction`, `scriptActionAvailable`, and `runScriptAction` retain their compatibility forms.
 
+When a command already exists, adapt its arguments and context directly:
+
+```js
+forge.defineAction('Spend', {
+  command: spendCommand,
+  parameters: [{name: 'amount'}],
+  arguments: ([amount]) => ({amount}),
+  context: action => action.host,
+  returnsValue: true
+});
+```
+
+This binding executes the existing command once. Its validators, modifiers, preparation, consequences, return value, rollback, and rejection remain authoritative. The adapters run synchronously under RF's read-only calculation guard, so they cannot mutate RF state while mapping inputs. Ordinary execution performs no preliminary availability query; `@Spend?` or `actionAvailable` explicitly requests an inspection. An unavailable command skips its effect and produces `undefined` in the script. A command binding cannot replace command admission through an additional `available` or `execute` callback.
+
 Native functions, grammar callbacks, custom operators, and actions complete synchronously. Returning a Promise from a native function or operator does not suspend the script. Use a script yield or player decision to express a continuation, and use RF's existing durable work facilities for asynchronous effects. JavaScript extensions remain unrestricted; ordinary object mutations and external I/O need their existing host transaction or idempotency contract.
 
 ## Yields and player decisions
@@ -163,13 +204,15 @@ const restored = question.restore(saved);
 restored.resume(5);
 ```
 
-`prepare()` computes a reusable SHA-256 identity using Web Crypto. It is required before taking or restoring a portable checkpoint, and is unnecessary for ordinary transient execution. The identity includes the program name, source, authored grammar or IR identity, parameters, numeric domain, compiler contract, selected compilation options, and explicit `hostVersion`.
+`prepare()` computes a reusable SHA-256 identity using Web Crypto. It is required before taking or restoring a portable checkpoint, and is unnecessary for ordinary transient execution. The identity includes the program name, source, authored grammar or IR identity, parameters, numeric domain, compiler contract, selected compilation options, explicit `hostVersion`, and immutable lowered instruction semantics. RF encodes authored values for this identity, preserving distinctions such as `undefined`/`null`, `-0`/`0`, exact numeric atoms, aliases, cycles, and custom tagged token values. Reusing an IR label does not allow different literals or executable instructions to accept each other's checkpoints.
 
 Set `hostVersion` to an application-controlled revision and change it when native callbacks, action semantics, or other host behavior changes without changing the source. The checkpoint does not serialize executable JavaScript or infer a callback version from its function body.
 
 An execution can checkpoint in `ready`, `yielded`, `waiting`, or `finished` state. Capturing an actively running or disposed execution is invalid. `program.restore(checkpointOrText, options)` returns a new execution; `execution.restore(checkpointOrText)` replaces the state of an existing execution after validation. `program.load` is an alias for `restore`.
 
 Checkpoints contain the continuation after its completed prefix: instruction positions, active frames, lexical environments, operand stacks, local closures, iterator positions, output, result, and outstanding suspension. RF's value-graph codec preserves shared references, cycles, undefined values, and supported exact numeric values. The decoder validates the program identity, complete field shapes, frame and scope layouts, stack lengths, return positions, decision data, lifecycle, and configured call-depth limit before applying state. Portable data excludes accessors, hidden or symbolic fields, sparse arrays, native functions, and unsupported runtime objects.
+
+The current checkpoint contract is version 2. It uses RF's existing graph format for compact private continuation tuples plus graph-node indices for environments and closures. Public programs and instruction descriptors remain named immutable records. The previous experimental version 1 checkpoint/compiler contract is intentionally incompatible and rejects before mutation; migrate saved application data through the matching historical runtime when required. There is no heuristic legacy-state admission or second value serializer.
 
 Elapsed wall-clock profiling is deliberately transient. `workTime` accumulates observed active segment time on that execution; waiting contributes no time. A newly restored execution starts its own `workTime` at zero. The saved authority retains the instruction count, not elapsed clock readings, so identical script transitions can produce identical saves and deterministic CDF replay.
 
@@ -212,6 +255,8 @@ tracked.status; // 'yielded', restored together with gold
 ```
 
 `createSnapshotHelper(id)` and `snapshotSources` provide the native RF integration. Applications do not need a second script save service or scheduler. Rebuild the same groups, variables, program, and execution registrations before restoring in a fresh process.
+
+Dispose retained executions outside an active transaction or reactive calculation, and release their application/snapshot registrations as part of retirement. Disposal releases frames and snapshot references and closes native iterators once. It invalidates old journals before replay can touch any associated gameplay state. Direct retained progress outside a transaction also invalidates earlier receipts. A stale snapshot helper or a previously prepared restore token cannot resurrect a disposed execution. Disposal finalizes state even when a native iterator reports a cleanup error; the error is then reported to the caller. `forge.dispose()` removes only the registrations and subscriptions it owns; external RF observation handles retain their own disposal lifetime.
 
 A checkpoint resumes after its saved prefix. It does not make an external side effect after the latest durable save safe to repeat after a crash. For durable decisions and effects, use RF's `SnapshotPersistence`, `PersistentActionRunner`, and receipt contracts. The source-checkout example [`examples/durable-script.cjs`](../examples/durable-script.cjs) supplies `registerDurableScript`, a small host adapter:
 

@@ -104,8 +104,16 @@ async function runScriptBenchmarks({referenceDir,quick=false}={}){
     }
   }
   const manifest=require('../src/script/manifest.json'),scriptHash=createHash('sha256');for(const file of manifest.files)scriptHash.update(file+'\0').update(fs.readFileSync(path.join(__dirname,'../src/script',file)));
+  const installedRfBundle=path.join(__dirname,'../vendor/reaction-forge/reactionForge.js');
+  // RF installs one global instance and intentionally has no CommonJS export.
+  // Resolve its loaded bundle from the cache instead of silently attributing
+  // an explicit --require candidate preload to the installed vendor copy.
+  const loadedRfBundles=Object.values(require.cache).filter(module=>path.basename(module.filename)==='reactionForge.js');
+  if(loadedRfBundles.length!==1)throw new Error('Benchmark provenance requires exactly one loaded ReactionForge bundle.');
+  const loadedRfBundle=loadedRfBundles[0].filename;
+  const hashFile=file=>createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   return {reference:reference.revision,node:process.version,platform:process.platform,architecture:process.arch,measuredAt:new Date().toISOString(),
-    scriptSourceSha256:scriptHash.digest('hex'),bundleSha256:createHash('sha256').update(fs.readFileSync(path.join(__dirname,'../dist/grammarForge.js'))).digest('hex'),rfBundleSha256:createHash('sha256').update(fs.readFileSync(path.join(__dirname,'../vendor/reaction-forge/reactionForge.js'))).digest('hex'),
+    scriptSourceSha256:scriptHash.digest('hex'),bundleSha256:hashFile(path.join(__dirname,'../dist/grammarForge.js')),rfBundleSha256:hashFile(loadedRfBundle),rfBundlePath:loadedRfBundle,installedRfBundleSha256:hashFile(installedRfBundle),
     method:'One ordinary JavaScript realm, original lexical names isolated in a private function scope, byte-verified original. Each kernel has an independent monomorphic inner loop; all execution shapes warmed before five-sample steady-state medians, including 30000 tiny runs and 10000 action/function runs per implementation. Identical sources and arrays; rebuilt effect actions additionally include RF command admission and atomic transactions. workTime excluded from durable state. No timing assertions.',
     rows,memory,checkpointBytes:{baseline:oldApi.checkpointBytes,rebuilt:newApi.checkpointBytes},observed:{baseline:oldApi.observed(),rebuilt:newApi.observed()}};
 }

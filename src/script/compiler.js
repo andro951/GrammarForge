@@ -65,6 +65,20 @@ class ScriptCompiler {
     builder.statement(body); builder.emit(sfOps.CONST, { value: undefined }, 1); builder.emit(sfOps.RETURN, {}, -1);
     for(const {scope,slot} of this.scriptCalls)if(!scope.functionSlots.has(slot)||scope.writtenSlots.has(slot))this.hasEffects=true;
     this.elideEmptyScopes();
+    // Portable IR literals belong to the immutable plan, never to the caller.
+    // Runs clone the complete literal pool lazily so aliases across literal
+    // instructions remain aliases within one execution only.
+    const literalSources=[],literalIndices=new Map();
+    for(const fn of [...this.functions,...this.fragments])for(const instruction of fn.code){
+      const value=instruction.value;
+      if(instruction.op===sfOps.CONST&&this.options.portable&&(typeof value==='function'||typeof value==='symbol'||typeof value==='number'&&!Number.isFinite(value)))RF.SnapshotCodec.cloneGraph(value);
+      if(instruction.op!==sfOps.CONST||value===null||typeof value!=='object'||!this.options.portable)continue;
+      if((value instanceof RF.Fraction||value instanceof RF.BigFraction||value instanceof RF.BigNumber)&&Object.isFrozen(value))continue;
+      let index=literalIndices.get(value);if(index===undefined){index=literalSources.length;literalIndices.set(value,index);literalSources.push(value);}
+      instruction.literalIndex=index;
+    }
+    const literals=literalSources.length?sfDeepFreeze(RF.SnapshotCodec.cloneGraph(literalSources)):Object.freeze([]);
+    for(const fn of [...this.functions,...this.fragments])for(const instruction of fn.code)if(instruction.literalIndex!==undefined)instruction.value=literals[instruction.literalIndex];
     // Public descriptors contain arrays and integers, never mutable lookup Maps.
     for (const layout of this.layouts) {
       delete layout.bindings;delete layout.functionSlots;delete layout.writtenSlots; Object.freeze(layout.names); Object.freeze(layout);
@@ -72,7 +86,7 @@ class ScriptCompiler {
     for (const fn of [...this.functions, ...this.fragments]) {
       Object.freeze(fn.parameters); fn.code.forEach(instruction=>{if(instruction.address)Object.freeze(instruction.address);Object.freeze(instruction);}); Object.freeze(fn.code); Object.freeze(fn);
     }
-    return { functions: Object.freeze(this.functions), layouts: Object.freeze(this.layouts), fragments: Object.freeze(this.fragments), hasEffects: this.hasEffects, hasCustom: this.hasCustom };
+    return { functions: Object.freeze(this.functions), layouts: Object.freeze(this.layouts), fragments: Object.freeze(this.fragments), literals,hasEffects: this.hasEffects, hasCustom: this.hasCustom };
   }
 }
 
@@ -270,7 +284,8 @@ class ScriptBuilder {
         builder.emit(sfOps.RETURN,{},-1,node);
       };
       node.node.children.forEach(prepare);
-      this.emit(sfOps.CUSTOM, { node:node.node, callback:node.callback, fragments }, 1, node); return;
+      const index=this.emit(sfOps.CUSTOM, { node:node.node, callback:node.callback }, 1, node);
+      sfInstructionFragments.set(this.fn.code[index],fragments);return;
     }
     c.error(`Unsupported expression kind '${node.kind}'.`, node);
   }

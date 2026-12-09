@@ -72,7 +72,9 @@ declare namespace ReactionForge {
     interface TransactionReceipt<T> {result:T;journal:{undo():unknown;redo():unknown}|null}
     function transaction<T>(fn:()=>T,options?:{record?:boolean}):TransactionReceipt<T>;
     class SnapshotCodec {
-        static encodeGraph(value:unknown):PortableValueGraph;static decodeGraph<T=unknown>(value:unknown):T;static cloneGraph<T>(value:T):T;
+        static encodeGraph(value:unknown,options?:{onNode?:(source:object,index:number)=>unknown}):PortableValueGraph;
+        static decodeGraph<T=unknown>(value:unknown,options?:{onNode?:(value:object,index:number)=>unknown}):T;
+        static cloneGraph<T>(value:T,options?:{onClone?:(source:object,target:object)=>unknown}):T;
         static captureValue<T>(value:T):DocumentReadOnly<T>;static encodeValue(value:unknown):unknown;static decodeValue(value:unknown):unknown;
         static encode(snapshot:unknown):unknown;static decode(payload:unknown,manager?:SnapshotManager|null):unknown;
         static stringify(snapshot:unknown):string;static parse(text:string,manager?:SnapshotManager|null):unknown;

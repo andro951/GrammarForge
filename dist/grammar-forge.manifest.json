@@ -1,7 +1,7 @@
 {
   "name": "GrammarForge",
   "version": "1.0.0",
-  "sha256": "1807561d43d19dd174cbd12687d36266d47ba8663c7285afb92d122fcd336eb4",
+  "sha256": "f8d23691556dd72e7a0710c6676c89a098d4709612016e4eb8f34652026fe609",
   "sourceFiles": [
     "src/grammar/errors.js",
     "src/grammar/lexer.js",
@@ -17,7 +17,7 @@
   ],
   "reactionForge": {
     "version": "0.4.0",
-    "sourceCommit": "28d698319c542892fcae75cbc04b91a2bb5617cf",
-    "sha256": "324062b80500a022d2ef601ca96d31f07aaee85dc3dc6768feb8ae6884e33cf7"
+    "sourceCommit": "2a51930ceb1fe023628b47764bebed6b6c6238e4",
+    "sha256": "96e4411b1e0cc20a06adf8aed111b81562f2c55a3a402dc7df7ef4357e3de9be"
   }
 }

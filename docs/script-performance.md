@@ -1,5 +1,7 @@
 # Script execution performance and design evidence
 
+> Historical reconstruction measurements. For the December 9, 2026 optimization, explicit execution lifetimes, checkpoint v2, ownership fixes, current dependency pins, and new evidence, read the [optimization report](optimization-report.md). The original measurements below are preserved and do not describe the current optimized package.
+
 The rebuilt runtime improves large loop workloads and retained execution memory. It is slower on tiny scripts, synchronous function calls, RF-backed actions, and the minimal checkpoint scenario used here. Those regressions are included in the results. The instruction VM was selected to support one general execution model, including nested suspended calls, with explicit source diagnostics and RF transactions; these measurements do not establish that a VM is universally faster than the reference interpreter.
 
 The final machine-readable evidence is [`benchmarks/script-results.json`](../benchmarks/script-results.json). It records all samples, source and bundle hashes, Node/platform details, checkpoint sizes, and retained heap measurements. Grammar initialization, tokenization, parsing, and RF expression measurements are documented separately in the [reconstruction report](reconstruction-report.md).

@@ -1,9 +1,9 @@
 {
   "repository": "https://github.com/andro951/ReactionForge",
-  "commit": "28d698319c542892fcae75cbc04b91a2bb5617cf",
-  "sourceTree": "29cd3b83f789124472641f05d9f958ee922ffa4e",
+  "commit": "2a51930ceb1fe023628b47764bebed6b6c6238e4",
+  "sourceTree": "4fbca008b98f461c8be0653ae1c72c4424c300ef",
   "version": "0.4.0",
-  "bundleSHA256": "324062b80500a022d2ef601ca96d31f07aaee85dc3dc6768feb8ae6884e33cf7",
+  "bundleSHA256": "96e4411b1e0cc20a06adf8aed111b81562f2c55a3a402dc7df7ef4357e3de9be",
   "localChanges": false,
   "distribution": "exact source revision and reproducible bundle; experimental version"
 }

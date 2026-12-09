@@ -1,0 +1,344 @@
+{
+  "reference": "93050f52ae509511b6112c2878e7bd9dcf42b27d",
+  "node": "v24.22.3",
+  "platform": "linux",
+  "architecture": "x64",
+  "measuredAt": "2026-12-09T14:35:02.391Z",
+  "scriptSourceSha256": "fb4f95d7437b1c0c555d574605b452fd61029e8188962db71f1afa62995c2314",
+  "bundleSha256": "f0a61afd4fc49c5d3159bddd2887fe3177e0e717b5eee2c61873e46443d459a9",
+  "rfBundleSha256": "324062b80500a022d2ef601ca96d31f07aaee85dc3dc6768feb8ae6884e33cf7",
+  "method": "One ordinary JavaScript realm, original lexical names isolated in a private function scope, byte-verified original. Each kernel has an independent monomorphic inner loop; all execution shapes warmed before five-sample steady-state medians, including 30000 tiny runs and 10000 action/function runs per implementation. Identical sources and arrays; rebuilt effect actions additionally include RF command admission and atomic transactions. workTime excluded from durable state. No timing assertions.",
+  "rows": [
+    {
+      "name": "compile-script-plan",
+      "baselineMs": 0.3025832360000004,
+      "rebuiltMs": 0.4838602520000004,
+      "speedup": 0.6253525367072313,
+      "baselineSamples": [
+        0.2655755879999997,
+        0.3217884599999998,
+        0.3025832360000004,
+        0.27699336800000035,
+        0.35112527200000115
+      ],
+      "rebuiltSamples": [
+        0.6208149119999998,
+        0.7007730439999996,
+        0.41449290800000016,
+        0.4838602520000004,
+        0.38765116400000077
+      ]
+    },
+    {
+      "name": "execute-pure",
+      "baselineMs": 0.001281354199999987,
+      "rebuiltMs": 0.002330764400000044,
+      "speedup": 0.5497570668232117,
+      "baselineSamples": [
+        0.004474532600000021,
+        0.0029402877999999875,
+        0.001281354199999987,
+        0.001077188599999954,
+        0.001069800000000032
+      ],
+      "rebuiltSamples": [
+        0.0024083668000000214,
+        0.002330764400000044,
+        0.0018700918000000455,
+        0.0026474858000000495,
+        0.0018485467999999855
+      ]
+    },
+    {
+      "name": "execute-effect",
+      "baselineMs": 0.0007128881999999976,
+      "rebuiltMs": 0.004781217000000015,
+      "speedup": 0.14910182909497632,
+      "baselineSamples": [
+        0.0007610956000000443,
+        0.0007128881999999976,
+        0.0007469218000000183,
+        0.0007040649999999915,
+        0.00071078779999998
+      ],
+      "rebuiltSamples": [
+        0.004489805800000067,
+        0.004867525399999977,
+        0.00469187179999999,
+        0.004781217000000015,
+        0.005292379199999959
+      ]
+    },
+    {
+      "name": "execute-recursive",
+      "baselineMs": 0.005737274000000071,
+      "rebuiltMs": 0.005905490399999962,
+      "speedup": 0.9715152529923862,
+      "baselineSamples": [
+        0.006049054599999999,
+        0.005310699999999997,
+        0.005737274000000071,
+        0.008269785999999932,
+        0.0054788855999999215
+      ],
+      "rebuiltSamples": [
+        0.005905490399999962,
+        0.00664335000000001,
+        0.005578431599999931,
+        0.005694246799999928,
+        0.007784941600000002
+      ]
+    },
+    {
+      "name": "execute-nested",
+      "baselineMs": 0.012063452400000096,
+      "rebuiltMs": 0.010968577399999959,
+      "speedup": 1.099819234534475,
+      "baselineSamples": [
+        0.012625700200000029,
+        0.01193129919999992,
+        0.011062439199999972,
+        0.012422784400000091,
+        0.012063452400000096
+      ],
+      "rebuiltSamples": [
+        0.01135718480000014,
+        0.011940557799999987,
+        0.010692360600000029,
+        0.010968577399999959,
+        0.0108697259999999
+      ]
+    },
+    {
+      "name": "foreach-100",
+      "baselineMs": 0.0527370719999999,
+      "rebuiltMs": 0.04407817400000022,
+      "speedup": 1.1964441176714724,
+      "baselineSamples": [
+        0.0527370719999999,
+        0.05203902600000038,
+        0.054793562000000746,
+        0.047652926000000664,
+        0.061623735999999554
+      ],
+      "rebuiltSamples": [
+        0.04407817400000022,
+        0.04541118000000097,
+        0.044238111999999094,
+        0.04050763999999981,
+        0.03906755799999882
+      ]
+    },
+    {
+      "name": "foreach-1000",
+      "baselineMs": 0.5338024000000041,
+      "rebuiltMs": 0.3555479200000082,
+      "speedup": 1.5013514915232575,
+      "baselineSamples": [
+        0.4720278000000144,
+        0.5754878199999984,
+        0.47848534000000653,
+        0.5530637399999978,
+        0.5338024000000041
+      ],
+      "rebuiltSamples": [
+        0.41704492000000754,
+        0.3555479200000082,
+        0.3578489200000149,
+        0.3536126400000103,
+        0.34286073999999644
+      ]
+    },
+    {
+      "name": "foreach-10000",
+      "baselineMs": 6.0279495999999195,
+      "rebuiltMs": 3.8038323999999193,
+      "speedup": 1.5847043103161031,
+      "baselineSamples": [
+        6.0279495999999195,
+        6.593291800000043,
+        5.3163724000000006,
+        5.922967799999969,
+        6.3697712000001045
+      ],
+      "rebuiltSamples": [
+        4.308246400000098,
+        4.135463600000003,
+        3.7377316000000063,
+        3.8038323999999193,
+        3.5414772000000085
+      ]
+    },
+    {
+      "name": "checkpoint-save",
+      "baselineMs": 0.009628844000000754,
+      "rebuiltMs": 0.013460486999999376,
+      "speedup": 0.7153414285828738,
+      "baselineSamples": [
+        0.009628844000000754,
+        0.009892245000000003,
+        0.008833478999999898,
+        0.00904309000000012,
+        0.011316412999999557
+      ],
+      "rebuiltSamples": [
+        0.014035898000000088,
+        0.01364752899999985,
+        0.012837214000000131,
+        0.013460486999999376,
+        0.012477253000000018
+      ]
+    },
+    {
+      "name": "checkpoint-restore",
+      "baselineMs": 0.012924409999999624,
+      "rebuiltMs": 0.08231914500000038,
+      "speedup": 0.1570036957988274,
+      "baselineSamples": [
+        0.02323869999999988,
+        0.015867087000000536,
+        0.011473510999999235,
+        0.012924409999999624,
+        0.010919251999999687
+      ],
+      "rebuiltSamples": [
+        0.07782646099999965,
+        0.06939785699999992,
+        0.08231914500000038,
+        0.08348086799999964,
+        0.0921743750000005
+      ]
+    },
+    {
+      "name": "checkpoint-full-roundtrip",
+      "baselineMs": 0.024501197000000502,
+      "rebuiltMs": 0.1222259469999999,
+      "speedup": 0.20045823003523566,
+      "baselineSamples": [
+        0.04497048900000027,
+        0.032025136000000204,
+        0.023736206999999922,
+        0.023909292000000276,
+        0.024501197000000502
+      ],
+      "rebuiltSamples": [
+        0.1211763090000004,
+        0.1222259469999999,
+        0.12148842200000036,
+        0.2716887029999989,
+        0.2196250799999998
+      ]
+    },
+    {
+      "name": "independent-pure-batch-64",
+      "baselineMs": 0.08054329999999027,
+      "rebuiltMs": 0.1833027199999924,
+      "speedup": 0.4394004627972439,
+      "baselineSamples": [
+        0.07532479999998032,
+        0.10926862000000255,
+        0.10365153999999166,
+        0.07924041999998735,
+        0.08054329999999027
+      ],
+      "rebuiltSamples": [
+        0.19285366000000068,
+        0.1355942199999845,
+        0.1833027199999924,
+        0.1722764399999869,
+        0.24375729999999748
+      ]
+    },
+    {
+      "name": "independent-pure-batch-1024",
+      "baselineMs": 1.3972835000000488,
+      "rebuiltMs": 2.246825799999897,
+      "speedup": 0.621892226802858,
+      "baselineSamples": [
+        2.065855600000032,
+        1.3972835000000488,
+        1.1443187999999282,
+        1.301947300000029,
+        1.4109779000000344
+      ],
+      "rebuiltSamples": [
+        2.101721699999871,
+        2.2908064000001103,
+        2.3364403999999923,
+        2.246825799999897,
+        1.9239424000001235
+      ]
+    }
+  ],
+  "memory": [
+    {
+      "runtime": "baseline",
+      "kind": "pure",
+      "count": 1000,
+      "retainedHeapBytes": 859032,
+      "bytesPerRun": 859.032
+    },
+    {
+      "runtime": "rebuilt",
+      "kind": "pure",
+      "count": 1000,
+      "retainedHeapBytes": 658392,
+      "bytesPerRun": 658.392
+    },
+    {
+      "runtime": "baseline",
+      "kind": "waiting",
+      "count": 1000,
+      "retainedHeapBytes": 1658296,
+      "bytesPerRun": 1658.296
+    },
+    {
+      "runtime": "rebuilt",
+      "kind": "waiting",
+      "count": 1000,
+      "retainedHeapBytes": 1157752,
+      "bytesPerRun": 1157.752
+    },
+    {
+      "runtime": "baseline",
+      "kind": "pure",
+      "count": 10000,
+      "retainedHeapBytes": 13139016,
+      "bytesPerRun": 1313.9016
+    },
+    {
+      "runtime": "rebuilt",
+      "kind": "pure",
+      "count": 10000,
+      "retainedHeapBytes": 7059496,
+      "bytesPerRun": 705.9496
+    },
+    {
+      "runtime": "baseline",
+      "kind": "waiting",
+      "count": 10000,
+      "retainedHeapBytes": 16571752,
+      "bytesPerRun": 1657.1752
+    },
+    {
+      "runtime": "rebuilt",
+      "kind": "waiting",
+      "count": 10000,
+      "retainedHeapBytes": 12064264,
+      "bytesPerRun": 1206.4264
+    }
+  ],
+  "checkpointBytes": {
+    "baseline": 380,
+    "rebuilt": 1113
+  },
+  "observed": {
+    "baseline": 1,
+    "rebuilt": 1
+  },
+  "interimRfPreload": {
+    "path": "../ReactionForge/dist/reactionForge.js",
+    "sha256": "88ed3483e16fd456969daef866014e4f0aa5912ab68756b7af986974d9facbab",
+    "note": "RF candidate loaded using --require before GF; rfBundleSha256 field from original harness describes unchanged installed pin, not loaded candidate."
+  }
+}

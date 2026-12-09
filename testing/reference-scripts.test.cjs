@@ -102,7 +102,7 @@ test('original checkpoint draw scenario preserves all effects, scopes, loop posi
 test('original checkpoint malformed-field, decision and foreach-range guards reject before mutation',async()=>{
   const host=await makeDrawGame(),run=host.program.start({draws:[1,2,3]}),before=run.save();
   const mutate=callback=>{
-    const checkpoint=run.checkpoint(),payload=RF.SnapshotCodec.decodeGraph(checkpoint.state);callback(payload);checkpoint.state=RF.SnapshotCodec.encodeGraph(payload);return checkpoint;
+    return require('./helpers/checkpoint.cjs')(RF,run.checkpoint(),callback);
   };
   assert.throws(()=>run.restore({...run.checkpoint(),unexpected:true}),/Invalid/);
   for(const mutation of [

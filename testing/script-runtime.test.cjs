@@ -89,7 +89,7 @@ test('checkpoint values preserve aliases, cycles, special keys and exact values'
 
 test('malformed continuation frames, scopes, closures and decisions are rejected before mutation',async()=>{
   const program=await prepare(`function f(n){let choice=@Decide("p","Pick",["yes"]);return n;}return f(2);`),run=program.start(),checkpoint=run.checkpoint(),before=run.save();
-  const mutate=callback=>{const data=structuredClone(checkpoint),payload=RF.SnapshotCodec.decodeGraph(data.state);callback(payload);data.state=RF.SnapshotCodec.encodeGraph(payload);return data;};
+  const mutate=callback=>require('./helpers/checkpoint.cjs')(RF,structuredClone(checkpoint),callback);
   const mutations=[
     payload=>{payload.state.frames.at(-1).pc=0;},
     payload=>{payload.state.frames[0].extra=true;},
@@ -260,7 +260,7 @@ test('operator overrides are compiled once and keep unrestricted host semantics 
 test('restoration respects call limits and cannot turn a completed result into ready state',async()=>{
   const program=await prepare('function f(n){if(n==0)return yield("base");return f(n-1);}return f(4);'),checkpoint=program.start().checkpoint();
   assert.throws(()=>program.restore(checkpoint,{maxCallDepth:2}),/maximum depth/);
-  const finished=await prepare('return 99;'),saved=finished.start().checkpoint(),payload=RF.SnapshotCodec.decodeGraph(saved.state);
-  payload.state.status='ready';payload.state.steps=0;saved.state=RF.SnapshotCodec.encodeGraph(payload);
+  const finished=await prepare('return 99;'),saved=finished.start().checkpoint();
+  require('./helpers/checkpoint.cjs')(RF,saved,payload=>{payload.state.status='ready';payload.state.steps=0;});
   assert.throws(()=>finished.restore(saved),/lifecycle/);
 });

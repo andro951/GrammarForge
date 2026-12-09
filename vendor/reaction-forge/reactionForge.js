@@ -2406,6 +2406,10 @@
 
         call = (...args) => {
             this._assertUsable();
+            //An occurrence with no captured audience can never be delivered.
+            //Do not retain its arguments or a postcommit closure in a journal.
+            if (this._entries.size === 0)
+                return;
             //An occurrence captures its audience. Later additions belong to later calls;
             //removals cancel registrations even if that occurrence is already queued.
             const occurrence = { args, entries: [...this._entries] };
@@ -2506,6 +2510,7 @@
         Once: { enumerable: true, get: () => OnceAction, set: value => { OnceAction = value; } },
         UpdateOnce: { enumerable: true, get: () => UpdateOnceAction, set: value => { UpdateOnceAction = value; } }
     });
+
 
     let Scope = class Scope {
         constructor() {
@@ -2640,7 +2645,7 @@
             this._revision.value;
         }
         _observe(map, key, value) {
-            if (currentCalculation === null)
+            if (currentCalculation === null || currentCalculation._tracksInputs === false)
                 return value;
             let signal = map.get(key);
             if (signal === undefined) {
@@ -3903,17 +3908,45 @@
             throw new Error(`Cannot perform operations during a calculation.`);
     };
 
+    //An imperative check needs mutation prevention, but has no persistent consumer
+    //to invalidate. Only previously unlinked dependent roots acquire a temporary
+    //edge; their normal calculations still discover and release their own inputs.
+    //This scope is synchronous and reused. Nested checks use the active calculation
+    //so reactive availability retains its ordinary precise dependency discovery.
+    const operationCalculation = {
+        _tracksInputs: false,
+        _consequenceDemand: 0,
+        _calculationFailed: false,
+        _inputs: [],
+        _registerInputVariable(variable) {
+            //Public constructor bindings are replaceable. Existing typed subclasses
+            //still implement this private read protocol after that replacement.
+            if (typeof variable[readDependentValue] === `function` && !variable.isLinked) {
+                variable._addDependentVariable(this);
+                this._inputs.push(variable);
+            }
+        }
+    };
+
     const readOperationCalculation = (calculate, type) => {
         if (currentCalculation !== null)
             return normalizeVariableValue(type, calculate());
 
-        const variable = new DependentVariable(`OperationCheck`, calculate, { type });
-        const reader = new ManualVariable(variable);
+        operationCalculation._calculationFailed = false;
+        currentCalculation = operationCalculation;
         try {
-            return reader.value;
+            const result = calculate();
+            if (result !== null && (typeof result === `object` || typeof result === `function`) && typeof result.then === `function`)
+                throw new Error(`Calculations must be synchronous.`);
+            if (operationCalculation._calculationFailed)
+                throw new Error(`An input calculation failed while calculating OperationCheck.`);
+            return protectCalculatedValue(normalizeVariableValue(type, result));
         }
         finally {
-            reader.dispose();
+            currentCalculation = null;
+            for (const variable of operationCalculation._inputs)
+                variable._removeDependentVariable(operationCalculation);
+            operationCalculation._inputs.length = 0;
         }
     };
 
@@ -3992,6 +4025,7 @@
     };
 
     //#endregion Exact elapsed time
+
 
     //#region Mutation journal infrastructure
 
@@ -4263,9 +4297,11 @@
         return true;
     };
 
-    const copyPendingChanges = () => new Map([...pendingChangeCallbacks].map(([callback, variables]) => [callback, new Set(variables)]));
+    const copyPendingChanges = () => pendingChangeCallbacks.size === 0 ? null :
+        new Map([...pendingChangeCallbacks].map(([callback, variables]) => [callback, new Set(variables)]));
     const restorePendingChanges = pending => {
         pendingChangeCallbacks.clear();
+        if (pending === null) return;
         for (const [callback, variables] of pending) {
             //An explicitly removed observer must not be resurrected.
             const registered = new Set([...variables].filter(variable => variable._changeCallbacks?.has(callback)));
@@ -4293,6 +4329,7 @@
 
     const createChangeJournal = Symbol(`createChangeJournal`);
     const journalEntries = new WeakMap();
+    const emptyJournalChanges = Object.freeze([]);
 
     let ChangeJournal = class ChangeJournal {
         constructor(token, entries, dirtyGroups) {
@@ -4303,7 +4340,7 @@
             this._applied = true;
             //Expose ordered mutation descriptions without exporting executable
             //closures or copying live reference values into a persistence format.
-            this.changes = Object.freeze(entries.map(entry => entry.detail));
+            this.changes = entries.length === 0 ? emptyJournalChanges : Object.freeze(entries.map(entry => entry.detail));
         }
 
         get size() { return this.changes.length; }
@@ -4863,7 +4900,7 @@
 
     //#region Built-in adapters for stored variables and collections
 
-    const snapshotCollectionArray = value => {
+    const snapshotCollectionArrayShape = value => {
         if (!Array.isArray(value))
             throw new TypeError(`A collection snapshot must be an Array.`);
 
@@ -4871,7 +4908,12 @@
         if (Reflect.ownKeys(value).length !== value.length + 1)
             throw new TypeError(`Collection snapshots must be dense arrays.`);
 
-        for (let index = 0; index < value.length; index++) {
+        return value.length;
+    };
+    const snapshotCollectionArray = value => {
+        const length = snapshotCollectionArrayShape(value);
+
+        for (let index = 0; index < length; index++) {
             if (!Object.hasOwn(value, index))
                 throw new TypeError(`Collection snapshots must be dense arrays.`);
         }
@@ -5612,11 +5654,13 @@
     };
     const snapshotGraphDataValue = (owner,key,array=false) => {
         const descriptor=Object.getOwnPropertyDescriptor(owner,key);
+        if(array&&descriptor===undefined)throw new TypeError(`Collection snapshots must be dense arrays.`);
         if((!array&&typeof key!==`string`)||!descriptor?.enumerable||!Object.hasOwn(descriptor,`value`))
             throw new TypeError(array?`Portable arrays require enumerable data elements.`:`Portable records require enumerable string data fields.`);
         return descriptor.value;
     };
-    const encodeSnapshotGraph = root => {
+    const encodeSnapshotGraph = (root, { onNode = null } = {}) => {
+        if(onNode!==null)requireOperationFunction(onNode,`Graph node observer`);
         const nodes=[], pending=[], identities=new Map();
         const reference=value=>{
             if(value===null||typeof value!==`object`)return [`value`,encodeSnapshotValue(value)];
@@ -5628,7 +5672,7 @@
         for(let index=0;index<pending.length;index++){
             const value=pending[index];
             if(Array.isArray(value)){
-                snapshotCollectionArray(value);
+                snapshotCollectionArrayShape(value);
                 const items=[];
                 for(let item=0;item<value.length;item++)items.push(reference(snapshotGraphDataValue(value,item,true)));
                 nodes[index]=[`array`,items];
@@ -5640,13 +5684,15 @@
                 for(const key of Reflect.ownKeys(value))entries.push([key,reference(snapshotGraphDataValue(value,key))]);
                 nodes[index]=[`record`,prototype===null,entries];
             }
+            if(onNode!==null)operationResult(onNode(value,index));
         }
         return {format:`ReactionForge.ValueGraph`,version:1,root:rootReference,nodes};
     };
     //Owned in-memory copies do not need a wire table followed by validation of the
     //table we just produced. Reuse the same data admission and atom normalization,
     //while a single identity map preserves aliases and cycles in the cloned graph.
-    const cloneSnapshotGraph = root => {
+    const cloneSnapshotGraph = (root, { onClone = null } = {}) => {
+        if(onClone!==null)requireOperationFunction(onClone,`Graph clone observer`);
         const identities=new Map(),pending=[];
         const copy=value=>{
             if(value===null||typeof value!==`object`){encodeSnapshotValue(value,null);return value;}
@@ -5656,15 +5702,19 @@
             if(Array.isArray(value))result=new Array(value.length);
             else if(value instanceof FractionBase||value instanceof BigNumber||value instanceof Color||value instanceof Point){
                 result=decodeSnapshotValue(encodeSnapshotValue(value));
-                identities.set(value,result);return result;
+                identities.set(value,result);
+                if(onClone!==null)operationResult(onClone(value,result));
+                return result;
             }else result=snapshotGraphRecordPrototype(value)===null?Object.create(null):{};
-            identities.set(value,result);pending.push([value,result]);return result;
+            identities.set(value,result);pending.push([value,result]);
+            if(onClone!==null)operationResult(onClone(value,result));
+            return result;
         };
         const result=copy(root);
         for(let index=0;index<pending.length;index++){
             const[value,target]=pending[index];
             if(Array.isArray(value)){
-                snapshotCollectionArray(value);
+                snapshotCollectionArrayShape(value);
                 for(let item=0;item<value.length;item++)target[item]=copy(snapshotGraphDataValue(value,item,true));
             }else for(const key of Reflect.ownKeys(value))Object.defineProperty(target,key,{
                 value:copy(snapshotGraphDataValue(value,key)),enumerable:true,writable:true,configurable:true
@@ -5673,9 +5723,12 @@
         return result;
     };
     const graphDataArray = value => {
-        snapshotCollectionArray(value);
-        for(let index=0;index<value.length;index++){
+        //The descriptor itself proves membership; do not walk every dense array
+        //again with hasOwn before performing the stronger data-only validation.
+        const length=snapshotCollectionArrayShape(value);
+        for(let index=0;index<length;index++){
             const descriptor=Object.getOwnPropertyDescriptor(value,index);
+            if(descriptor===undefined)throw new TypeError(`Collection snapshots must be dense arrays.`);
             if(!descriptor?.enumerable||!Object.hasOwn(descriptor,`value`))
                 throw new TypeError(`Value graph arrays require enumerable data elements.`);
         }
@@ -5698,7 +5751,8 @@
             throw new TypeError(`Invalid graph atom.`);
         return value;
     };
-    const decodeSnapshotGraph = payload => {
+    const decodeSnapshotGraph = (payload, { onNode = null } = {}) => {
+        if(onNode!==null)requireOperationFunction(onNode,`Graph node observer`);
         //Cross-realm JSON records are still plain data. Canonicalize only their
         //top-level descriptors so the existing exact-field validator can check
         //them without evaluating getters or weakening its runtime-object checks.
@@ -5744,13 +5798,16 @@
             if(node[0]===`array`)for(const ref of node[1])value.push(resolve(ref));
             else if(node[0]===`record`)for(const[key,ref]of node[2])Object.defineProperty(value,key,{value:resolve(ref),enumerable:true,writable:true,configurable:true});
         }
-        return resolve(payload.root);
+        const result=resolve(payload.root);
+        //No consumer callback can observe partially validated or unwired data.
+        if(onNode!==null)for(let index=0;index<values.length;index++)operationResult(onNode(values[index],index));
+        return result;
     };
 
     let SnapshotCodec = class SnapshotCodec {
-        static encodeGraph(value) { return encodeSnapshotGraph(value); }
-        static decodeGraph(payload) { return decodeSnapshotGraph(payload); }
-        static cloneGraph(value) { return cloneSnapshotGraph(value); }
+        static encodeGraph(value, options) { return encodeSnapshotGraph(value, options); }
+        static decodeGraph(payload, options) { return decodeSnapshotGraph(payload, options); }
+        static cloneGraph(value, options) { return cloneSnapshotGraph(value, options); }
         static captureValue(value) {
             encodeSnapshotValue(value);
             return ownSnapshotValue(value);
@@ -12697,6 +12754,23 @@
     });
 
     const expressionEmptyMap = new Map();
+    const expressionEmptyNames = Object.freeze([]);
+    //Only numeric instruction/source-position buffers are interned. Operands,
+    //callbacks, globals and local bindings remain private to each compilation.
+    //A bounded FIFO avoids retaining an application's arbitrary source history.
+    const expressionLayouts = new Map();
+    const internExpressionLayout = (code, positions) => {
+        if (code.length > 512)
+            return { code: Uint32Array.from(code), positions: Uint32Array.from(positions) };
+        const key = code.join(`,`) + `|` + positions.join(`,`);
+        let layout = expressionLayouts.get(key);
+        if (layout === undefined) {
+            layout = { code: Uint32Array.from(code), positions: Uint32Array.from(positions) };
+            if (expressionLayouts.size === 128) expressionLayouts.delete(expressionLayouts.keys().next().value);
+            expressionLayouts.set(key, layout);
+        }
+        return layout;
+    };
     const expressionDefaultConstants = Object.freeze({
         number: new Map([[`true`,true],[`false`,false],[`pi`,Math.PI],[`π`,Math.PI],[`e`,Math.E]]),
         bigNumber: new Map([[`true`,true],[`false`,false],[`pi`,new BigNumber(Math.PI).freeze()],[`π`,new BigNumber(Math.PI).freeze()],[`e`,new BigNumber(Math.E).freeze()]]),
@@ -13104,10 +13178,11 @@
             return result;
         }
         finish() {
+            const layout = internExpressionLayout(this.code, this.positions);
             return {
-                code: Uint32Array.from(this.code),
-                positions: Uint32Array.from(this.positions),
-                values: this.values,
+                code: layout.code,
+                positions: layout.positions,
+                values: this.values.slice(),
                 resolveLocal: this.options.resolveLocal ?? expressionReadLocal,
                 callFunction: this.options.callFunction,
                 boolean: this.options.strictBoolean ? expressionBoolean : expressionTruthy,
@@ -13132,8 +13207,8 @@
             this.ast = options.retainAst === false ? null : normalized;
             this.numericType = compiler.numericType;
             this.globals = compiler.globals;
-            this.globalNames = Object.freeze([...compiler.globalsUsed]);
-            this.localNames = Object.freeze([...compiler.localsUsed]);
+            this.globalNames = compiler.globalsUsed.size ? Object.freeze([...compiler.globalsUsed]) : expressionEmptyNames;
+            this.localNames = compiler.localsUsed.size ? Object.freeze([...compiler.localsUsed]) : expressionEmptyNames;
             this.#program = compiler.finish();
             Object.freeze(this);
         }
@@ -13187,7 +13262,7 @@
         };
     };
     function equationCallFunction(name, args, context) {
-        return this._equations.get(name)._evaluate(args, undefined, context.stack);
+        return this._equations.get(name)._evaluate(args, undefined, context.stack, true);
     }
 
     //Equation remains the typed, declared-binding facade. GrammarForge and
@@ -13215,9 +13290,11 @@
                 throw new TypeError(`Equation parameters must be an array of names or descriptors.`);
             Object.assign(this, { name, source, equationString: source, type, numericType, globals });
             this._variables = new Map();
-            this._parameters = [];
-            this._constants = new Map();
-            this._equations = new Map();
+            this._parameters = parameters.length ? new Array(parameters.length) : equationEmptyParameters;
+            //Constants only participate in lowering; retaining their construction
+            //map would keep a second copy of every constant binding alive.
+            const constantValues = new Map();
+            this._equations = null;
             const symbols = new Set([`pi`, `π`, `e`, `true`, `false`]);
             const reserve = (key) => {
                 if (typeof key !== `string` || !localIdentifierPattern.test(key))
@@ -13232,7 +13309,7 @@
             for (const [key, equation] of expressionEntries(equations, `Subequations`)) {
                 reserve(key);
                 if (!(equation instanceof Equation)) throw new TypeError(`Subequation '${key}' must be an Equation.`);
-                this._equations.set(key, equation);
+                (this._equations ??= new Map()).set(key, equation);
                 functions[key] = () => {};
             }
             for (const [key, value] of expressionEntries(constants, `Constants`)) {
@@ -13244,7 +13321,7 @@
                         if (
                             node.kind === `call` &&
                             node.callee?.kind === `reference` &&
-                            this._equations.has(node.callee.name)
+                            this._equations?.has(node.callee.name)
                         )
                             throw new EquationError(
                                 `Constants cannot call application subequations.`,
@@ -13266,7 +13343,7 @@
                         source: value,
                         numericType,
                         globals,
-                        constants: this._constants,
+                        constants: constantValues,
                         localNames: [],
                         formula: true,
                         strictBoolean: true,
@@ -13274,8 +13351,9 @@
                         errorClass: EquationError,
                     }).evaluate();
                 }
-                this._constants.set(key, equationSnapshot(constant));
+                constantValues.set(key, equationSnapshot(constant));
             }
+            let parameterIndex = 0;
             for (const parameter of parameters) {
                 const descriptor = typeof parameter === `string` ? { name: parameter } : parameter;
                 if (descriptor === null || typeof descriptor !== `object`)
@@ -13283,16 +13361,14 @@
                 reserve(descriptor.name);
                 if (descriptor.type !== undefined && !equationTypes.has(descriptor.type))
                     throw new TypeError(`Unknown parameter type '${descriptor.type}'.`);
-                this._parameters.push(
-                    Object.freeze({
+                this._parameters[parameterIndex++] = Object.freeze({
                         name: descriptor.name,
                         type: descriptor.type,
                         hasDefault: Object.hasOwn(descriptor, `defaultValue`),
                         defaultValue: Object.hasOwn(descriptor, `defaultValue`)
                             ? equationSnapshot(descriptor.defaultValue)
                             : undefined,
-                    }),
-                );
+                    });
             }
             for (const [key, value] of expressionEntries(variables, `Variables`)) {
                 reserve(key);
@@ -13317,7 +13393,7 @@
                 name,
                 numericType,
                 globals,
-                constants: this._constants,
+                constants: constantValues,
                 localNames: [...indices.keys(), ...this._variables.keys()],
                 functions,
                 formula: true,
@@ -13325,9 +13401,9 @@
                 errorClass: EquationError,
                 bindLocal,
                 retainAst: false,
-                callFunction: this._equations.size ? equationCallFunction.bind(this) : undefined,
+                callFunction: this._equations?.size ? equationCallFunction.bind(this) : undefined,
                 validateCall: (key, args, node) => {
-                    const equation = this._equations.get(key);
+                    const equation = this._equations?.get(key);
                     if (!equation) return;
                     const count = equation._parameters.length,
                         minimum = equation._parameters.reduce((n, p, index) => (p.hasDefault ? n : index + 1), 0);
@@ -13358,18 +13434,22 @@
         toString() {
             return `${this.name}(${this.parameterNames.join(`, `)}) = ${this.source}`;
         }
-        _evaluate(args = {}, overrides, stack) {
+        _evaluate(args = {}, overrides, stack, ownedArguments = false) {
             if (stack?.includes(this)) throw new EquationError(`Circular subequation call.`, this.source, 0, this.name);
             if (!Array.isArray(args) && (args === null || typeof args !== `object`))
                 throw new TypeError(`Equation arguments must be an array or named object.`);
-            const parameters = this._parameters.length ? new Array(this._parameters.length) : equationEmptyParameters;
+            const positional = Array.isArray(args), argumentCount = positional ? args.length : 0;
+            //Rest arguments and compiled subcalls already own a fresh argument
+            //array. Normalize that private array instead of allocating a second
+            //one. Public evaluate(array) continues to detach its parameter slots.
+            const parameters = this._parameters.length ? ownedArguments ? args : new Array(this._parameters.length) : equationEmptyParameters;
             for (let index = 0; index < this._parameters.length; index++) {
                 const parameter = this._parameters[index],
-                    present = Array.isArray(args) ? index < args.length : Object.hasOwn(args, parameter.name);
+                    present = positional ? index < argumentCount : Object.hasOwn(args, parameter.name);
                 if (!present && !parameter.hasDefault)
                     throw new EquationError(`Missing argument '${parameter.name}'.`, this.source, 0, this.name);
                 const value = equationSnapshot(
-                    present ? (Array.isArray(args) ? args[index] : args[parameter.name]) : parameter.defaultValue,
+                    present ? (positional ? args[index] : args[parameter.name]) : parameter.defaultValue,
                 );
                 if (
                     parameter.type !== undefined &&
@@ -13387,9 +13467,9 @@
                     );
                 parameters[index] = value;
             }
-            if (Array.isArray(args) && args.length > this._parameters.length)
+            if (positional && argumentCount > this._parameters.length)
                 throw new EquationError(`Too many arguments.`, this.source, 0, this.name);
-            if (!Array.isArray(args))
+            if (!positional)
                 for (const key of Object.keys(args))
                     if (!this._parameters.some((p) => p.name === key))
                         throw new EquationError(`Unknown argument '${key}'.`, this.source, 0, this.name);
@@ -13397,7 +13477,7 @@
                 for (const [key] of expressionEntries(overrides, `Variable overrides`))
                     if (!this._variables.has(key))
                         throw new EquationError(`Unknown variable override '${key}'.`, this.source, 0, this.name);
-            const callStack = stack ?? (this._equations.size ? [] : null);
+            const callStack = stack ?? (this._equations?.size ? [] : null);
             callStack?.push(this);
             try {
                 const result = this._expression.evaluate({ parameters, overrides, stack: callStack });
@@ -13423,12 +13503,14 @@
             }
         }
         evaluate = (args = {}, overrides) => this._evaluate(args, overrides);
-        getValue = (...args) => this._evaluate(args);
-        getTreeValue = (...args) => this._evaluate(args);
+        getValue = (...args) => this._evaluate(args, undefined, undefined, true);
+        getTreeValue = (...args) => this._evaluate(args, undefined, undefined, true);
         getValueNewVariables = (variables, ...args) =>
             this._evaluate(
                 args,
                 Array.isArray(variables) ? new Map(variables.map((variable) => [variable.name, variable])) : variables,
+                undefined,
+                true,
             );
         getTreeValueNewVariables = (variables, ...args) => this.getValueNewVariables(variables, ...args);
         get value() {
