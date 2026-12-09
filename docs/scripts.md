@@ -306,6 +306,8 @@ A callback receives the significant child handle, or an array when several child
 
 `grammar.replaceOpFunction(tag, callback)` replaces an operator for subsequently compiled plans. Binary tags include `+`, `-`, `*`, `/`, `%`, comparisons, and logical operators; unary signs use `+#` and `-#`. Existing plans retain the callback selected when they were compiled. Default instructions call RF's operators. Overridden binary callbacks receive both evaluated operands, so a custom logical operator does not inherit the default short-circuit behavior. Change `hostVersion` and recompile when replacing semantics used by portable programs.
 
+A `RuleFunctionDefinition` on an operator rule can also select an operator tag at runtime. For example, a callback on `op_add`/`ADD` can return `'-'`. The original callback evaluation order is retained: a unary selector runs before its operand; a binary selector runs after both operands. A custom logical selector therefore receives the eager operand evaluation of that extension contract. The selected operation uses RF's operators or the compiled per-grammar override, and callback effects remain inside the script transaction.
+
 For applications that already own structured syntax, `forge.compileIR(name, body, options)` accepts the public `ScriptStatement`/`ScriptExpression` shapes. RF's expression AST can be embedded in those statements. IR compilation requires stable `source` text or an explicit `identity`; keep that identity synchronized with the authored IR. `GF.compileScript(source, options)` provides a convenience wrapper for ordinary source compilation. Public declaration types are in [`types/script-forge.d.ts`](../types/script-forge.d.ts).
 
 ## Limits, diagnostics, and verification

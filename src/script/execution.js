@@ -127,6 +127,14 @@ let ScriptExecution = class ScriptExecution {
           case sfOps.DUP:stack.push(stack.at(-1));break;
           case sfOps.UNARY:{const value=stack.pop(),result=instruction.callback?instruction.callback(value):RF.Expressions.unary(instruction.operation,value);if(result&&typeof result.then==='function')throw new TypeError('Operator callbacks must complete synchronously.');stack.push(result);break;}
           case sfOps.BINARY:{const right=stack.pop(),left=stack.pop(),result=instruction.callback?instruction.callback(left,right):RF.Expressions.binary(instruction.operation,left,right);if(result&&typeof result.then==='function')throw new TypeError('Operator callbacks must complete synchronously.');stack.push(result);break;}
+          case sfOps.OPERATOR:{
+            let tag,left,right;
+            if(instruction.unary){left=stack.pop();tag=stack.pop();}else{tag=stack.pop();right=stack.pop();left=stack.pop();}
+            if(typeof tag!=='string')throw new TypeError('An operator rule callback must return an operator tag.');
+            const callback=instruction.lookup?.(instruction.unary&&(tag==='+'||tag==='-')?tag+'#':tag),result=callback?(instruction.unary?callback(left):callback(left,right))
+              :instruction.unary?RF.Expressions.unary(tag.replace('#',''),left):RF.Expressions.binary(tag,left,right);
+            if(result&&typeof result.then==='function')throw new TypeError('Operator callbacks must complete synchronously.');stack.push(result);break;
+          }
           case sfOps.JUMP:frame.pc=instruction.target;break;
           case sfOps.FALSE:if(!RF.Expressions.truthy(stack.pop()))frame.pc=instruction.target;break;
           case sfOps.TRUE:if(RF.Expressions.truthy(stack.pop()))frame.pc=instruction.target;break;

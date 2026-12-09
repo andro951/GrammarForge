@@ -315,5 +315,55 @@
       "Data": "data",
       "Options": "options"
     }
+  },
+  "operatorCallbacks": {
+    "grammar": "zonGrammar/zonGrammar.js",
+    "implementation": "grammarForge/grammarParser/rule.js",
+    "cases": [
+      {
+        "name": "binary-selector",
+        "source": "print(9+3);",
+        "operatorRule": "op_add",
+        "operatorExpression": "ADD",
+        "selected": "-",
+        "output": [
+          6
+        ],
+        "events": [
+          9,
+          3,
+          "operator"
+        ]
+      },
+      {
+        "name": "unary-selector",
+        "source": "print(!3);",
+        "operatorRule": "op_unary",
+        "operatorExpression": "NOT",
+        "selected": "+",
+        "output": [
+          3
+        ],
+        "events": [
+          "operator",
+          3
+        ]
+      },
+      {
+        "name": "logical-selector",
+        "source": "print(0&&3);",
+        "operatorRule": "op_and",
+        "operatorExpression": "AND",
+        "selected": "&&",
+        "output": [
+          0
+        ],
+        "events": [
+          0,
+          3,
+          "operator"
+        ]
+      }
+    ]
   }
 }

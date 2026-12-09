@@ -4,6 +4,27 @@ const assert=require('node:assert/strict');
 const {RF,GF}=require('./helpers/load.cjs');
 const reference=require('../examples/fixtures/reference-zonscript.json');
 
+test('original operator-rule callbacks retain selection, operand ordering and RF rollback',()=>{
+  const source=require('../examples/fixtures/reference-grammars.json').fixtures.find(fixture=>fixture.name==='zon').grammar;
+  for(const fixture of reference.operatorCallbacks.cases){
+    const events=[],grammar=new GF.Grammar(source,{functions:[
+      new GF.RuleFunctionDefinition('num','INT',node=>{const value=node.exec();events.push(value);return value;}),
+      new GF.RuleFunctionDefinition(fixture.operatorRule,fixture.operatorExpression,()=>{events.push('operator');return fixture.selected;})
+    ]});
+    grammar.exec(fixture.source);assert.deepEqual(grammar.lastExecution.output,fixture.output);assert.deepEqual(events,fixture.events);
+    if(fixture.name==='binary-selector'){
+      grammar.replaceOpFunction('-',(left,right)=>left*right);grammar.exec(fixture.source);assert.deepEqual(grammar.lastExecution.output,[27]);
+    }
+    if(fixture.name==='unary-selector'){
+      grammar.replaceOpFunction('+#',value=>value*2);grammar.exec(fixture.source);assert.deepEqual(grammar.lastExecution.output,[6]);
+    }
+  }
+  const changed=new RF.NumberVariable('operator-effects',0),grammar=new GF.Grammar(source,{functions:[
+    new GF.RuleFunctionDefinition('op_add','ADD',()=>{changed.value=7;throw new Error('selector failed');})
+  ]});
+  assert.throws(()=>grammar.compile('print(9+3);').start(),/selector failed/);assert.equal(changed.value,0);
+});
+
 // These sources and expected outputs were captured without editing from the
 // byte-verified authoritative revision. Existing uppercase variable inputs are
 // explicitly registered in the new shared RF global registry.

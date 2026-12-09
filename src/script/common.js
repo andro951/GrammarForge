@@ -63,7 +63,7 @@ const sfOps = Object.freeze({ CONST: 0, LOAD: 1, GLOBAL: 2, FUNCTION: 3, INIT: 4
   POP: 7, DUP: 8, UNARY: 9, BINARY: 10, JUMP: 11, FALSE: 12, TRUE: 13, ENTER: 14, LEAVE: 15,
   CLOSURE: 16, CALL: 17, RETURN: 18, PRINT: 19, ARRAY: 20, OBJECT: 21, MEMBER: 22, METHOD: 23,
   ACTION: 24, AVAILABLE: 25, DECIDE: 26, YIELD: 27, ITER_INIT: 28, ITER_NEXT: 29, ITER_CLOSE: 30,
-  CUSTOM: 31, UPDATE: 32, CALLNAME: 33, NOTNULL: 34 });
+  CUSTOM: 31, UPDATE: 32, CALLNAME: 33, NOTNULL: 34, OPERATOR: 35 });
 
 const sfDeepFreeze = value => {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;

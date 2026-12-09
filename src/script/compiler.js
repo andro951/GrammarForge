@@ -178,6 +178,15 @@ class ScriptBuilder {
     if (node.kind === 'literal') { if(node.value!==null&&['object','function'].includes(typeof node.value))c.hasEffects=true;this.emit(sfOps.CONST, { value: node.value }, 1, node); return; }
     if (node.kind === 'reference') { this.reference(node); return; }
     if (node.kind === 'unary') { const callback=c.options.operators?.get(node.operation==='-'||node.operation==='+'?node.operation+'#':node.operation);this.expression(node.child); this.emit(sfOps.UNARY, { operation: node.operation,callback }, 0, node);if(callback)c.hasEffects=true;return; }
+    if(node.kind==='operator'){
+      // The reference evaluates a custom unary selector before its operand,
+      // and a binary selector after both operands. Keep that observable order.
+      if(node.unary)this.expression(node.operator);
+      for(const argument of node.args)this.expression(argument);
+      if(!node.unary)this.expression(node.operator);
+      const operators=c.options.operators;
+      this.emit(sfOps.OPERATOR,{unary:node.unary,lookup:operators?tag=>operators.get(tag):null},-node.args.length,node);c.hasEffects=true;return;
+    }
     if (node.kind === 'binary') {
       const callback=c.options.operators?.get(node.operation);
       this.expression(node.left);

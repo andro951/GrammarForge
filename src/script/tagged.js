@@ -66,6 +66,11 @@ class ScriptLowerer {
   }
   error(message, node) { throw new ScriptError(message, this.source, sfNodePosition(node), this.options.name); }
   callback(node) { return node?.kind === 'rule' ? this.functions.get(`${node.rule}\0${node.expression}`) : undefined; }
+  operator(node,args,unary=false,position=sfNodePosition(node)) {
+    if(this.callback(node))return {kind:'operator',operator:this.expression(node),args,unary,position};
+    return unary?{kind:'unary',operation:node.tag.replace('#',''),child:args[0],position}
+      :{kind:'binary',operation:node.tag,left:args[0],right:args[1],position};
+  }
   expression(node) {
     if (node === null || node === undefined) return { kind: 'literal', value: undefined, position: 0 };
     if (Array.isArray(node)) {
@@ -115,9 +120,7 @@ class ScriptLowerer {
       else if (tag === 'null') result = { kind: 'literal', value: null, position };
       else if (children.length === 0) this.error(`Rule ${node.rule} has no expression meaning. Supply a rule function or execution tag.`, node);
       else if (children.length === 1) result = this.expression(children[0]);
-      else if (children[0]?.kind === 'rule' && sfOperatorTags.has(children[0].tag)) result = {
-        kind: 'unary', operation: children[0].tag.replace('#',''), child: this.expression(children[1]), position
-      };
+      else if (children[0]?.kind === 'rule' && sfOperatorTags.has(children[0].tag)) result = this.operator(children[0],[this.expression(children[1])],true,position);
       else if (children.length === 2 && (children[1] === null || Array.isArray(children[1]))) {
         result = this.expression(children[0]);
         const rest = children[1];
@@ -125,12 +128,10 @@ class ScriptLowerer {
           const pairs = Array.isArray(rest[0]) ? rest : [rest];
           for (const pair of pairs) {
             if (!Array.isArray(pair) || pair.length !== 2 || !sfOperatorTags.has(pair[0]?.tag)) this.error(`Cannot infer expression operators for rule ${node.rule}.`, node);
-            result = { kind: 'binary', operation: pair[0].tag, left: result, right: this.expression(pair[1]), position: sfNodePosition(pair[0]) };
+            result = this.operator(pair[0],[result,this.expression(pair[1])]);
           }
         }
-      } else if (children.length === 3 && sfOperatorTags.has(children[1]?.tag)) result = {
-        kind: 'binary', operation: children[1].tag, left: this.expression(children[0]), right: this.expression(children[2]), position
-      };
+      } else if (children.length === 3 && sfOperatorTags.has(children[1]?.tag)) result = this.operator(children[1],[this.expression(children[0]),this.expression(children[2])],false,position);
       else this.error(`Cannot infer expression behavior for rule ${node.rule}. Supply a rule function or execution tag.`, node);
     }
     this.expressionCache.set(node, result); return result;
