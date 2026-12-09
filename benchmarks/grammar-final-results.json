@@ -1,0 +1,92 @@
+{
+  "reference": "93050f52ae509511b6112c2878e7bd9dcf42b27d",
+  "node": "v24.22.3",
+  "platform": "linux",
+  "architecture": "x64",
+  "measuredAt": "2026-12-09T08:48:46.039Z",
+  "grammarSourceSha256": "fce94d3e52638211a22d25ac332279c6acd2c3c58da7e2b5882d6e38affd15b8",
+  "bundleSha256": "39cab001024614da4cf9722988392ec88a3d19694418f17a9b13d11769953d09",
+  "method": "Both implementations in separate Node vm contexts; five-sample median, warmed kernels; no timing assertions.",
+  "rows": [
+    {
+      "name": "compile-zon",
+      "baselineMs": 5.322228466666664,
+      "rebuiltMs": 1.5391281000000012,
+      "speedup": 3.457950294498983,
+      "baselineSamples": [
+        7.0239019,
+        5.322228466666664,
+        8.813146299999998,
+        3.902806133333331,
+        4.830169000000001
+      ],
+      "rebuiltSamples": [
+        1.4465379333333355,
+        2.271846800000003,
+        1.5391281000000012,
+        1.4371461666666618,
+        1.5501183000000007
+      ]
+    },
+    {
+      "name": "parse-small",
+      "baselineMs": 0.10058432799999992,
+      "rebuiltMs": 0.041178104000000076,
+      "speedup": 2.4426653543834784,
+      "baselineSamples": [
+        0.11044851399999993,
+        0.10058432799999992,
+        0.09778433899999982,
+        0.09938048800000002,
+        0.102198623
+      ],
+      "rebuiltSamples": [
+        0.04858388600000012,
+        0.041966780000000196,
+        0.041178104000000076,
+        0.03838302300000032,
+        0.0401956180000002
+      ]
+    },
+    {
+      "name": "parse-1024",
+      "baselineMs": 1105.6844643333334,
+      "rebuiltMs": 52.233457333333114,
+      "speedup": 21.168127112040384,
+      "baselineSamples": [
+        1074.9912506666667,
+        1044.5302479999998,
+        1105.6844643333334,
+        1112.4218779999999,
+        1143.7968566666666
+      ],
+      "rebuiltSamples": [
+        53.18511033333319,
+        52.785581999999216,
+        49.83389666666699,
+        52.233457333333114,
+        51.16401733333381
+      ]
+    }
+  ],
+  "memory": [
+    {
+      "name": "baseline",
+      "asts": 10000,
+      "retainedHeapBytes": 14992056,
+      "bytesPerAst": 1499.2056
+    },
+    {
+      "name": "rebuilt-compact",
+      "asts": 10000,
+      "retainedHeapBytes": 18243496,
+      "bytesPerAst": 1824.3496
+    },
+    {
+      "name": "rebuilt-full",
+      "asts": 10000,
+      "retainedHeapBytes": 54722880,
+      "bytesPerAst": 5472.288
+    }
+  ]
+}
