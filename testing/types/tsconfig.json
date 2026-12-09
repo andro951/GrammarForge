@@ -1,0 +1,4 @@
+{
+  "compilerOptions": {"strict": true, "noEmit": true, "skipLibCheck": false, "target": "ES2022", "module": "CommonJS", "moduleResolution": "Node", "lib": ["ES2022", "DOM"]},
+  "files": ["public-api.ts"]
+}

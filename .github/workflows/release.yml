@@ -1,0 +1,38 @@
+name: Publish verified GrammarForge distribution
+on:
+  workflow_run:
+    workflows: ["GrammarForge and ScriptForge"]
+    types: [completed]
+permissions:
+  contents: write
+concurrency:
+  group: grammar-forge-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node build.js --check
+      - run: python3 tools/package.py
+      - name: Publish the exact tested revision once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "Version already published; existing release remains immutable."
+            exit 0
+          fi
+          gh release create "v$version" dist/grammarForge.js dist/grammar-forge.manifest.json dist/grammar-forge-browser.zip dist/grammar-forge-types.zip \
+            --target "$TESTED_SHA" --title "GrammarForge and ScriptForge v$version" \
+            --notes "Verified source revision $TESTED_SHA. Includes the exact pinned ReactionForge dependency in the standalone browser archive. Experimental release; consumers select exact versions and hashes." \
+            --prerelease --latest=false

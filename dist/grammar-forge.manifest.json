@@ -1,0 +1,23 @@
+{
+  "name": "GrammarForge",
+  "version": "1.0.0",
+  "sha256": "1807561d43d19dd174cbd12687d36266d47ba8663c7285afb92d122fcd336eb4",
+  "sourceFiles": [
+    "src/grammar/errors.js",
+    "src/grammar/lexer.js",
+    "src/grammar/compiler.js",
+    "src/grammar/parser.js",
+    "src/grammar/grammar.js",
+    "src/script/common.js",
+    "src/script/tagged.js",
+    "src/script/compiler.js",
+    "src/script/execution.js",
+    "src/script/language.js",
+    "src/script/forge.js"
+  ],
+  "reactionForge": {
+    "version": "0.4.0",
+    "sourceCommit": "28d698319c542892fcae75cbc04b91a2bb5617cf",
+    "sha256": "324062b80500a022d2ef601ca96d31f07aaee85dc3dc6768feb8ae6884e33cf7"
+  }
+}

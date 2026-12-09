@@ -1,0 +1,19 @@
+{
+  "name": "grammar-forge",
+  "version": "1.0.0",
+  "description": "Compiled grammars and resumable scripts on the shared ReactionForge foundation.",
+  "main": "index.cjs",
+  "types": "types/grammar-forge.d.ts",
+  "files": ["dist/*.js", "dist/*.json", "types", "vendor/reaction-forge", "index.cjs", "reaction-forge.json", "README.md", "docs", "examples", "benchmarks"],
+  "scripts": {
+    "build": "node build.js",
+    "test": "node build.js && node --test testing/*.test.cjs",
+    "test:types": "tsc -p testing/types/tsconfig.json",
+    "test:browser": "node build.js && node --test testing/*.browser.cjs",
+    "test:all": "npm test && npm run test:types && npm run test:browser && node build.js --check",
+    "benchmark": "node benchmarks/run.cjs",
+    "start": "node tools/serve.cjs"
+  },
+  "engines": {"node": ">=22"},
+  "devDependencies": {"playwright": "1.62.1", "typescript": "5.9.3"}
+}

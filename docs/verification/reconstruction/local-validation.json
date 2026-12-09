@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-09",
+  "runtime": "v24.22.3",
+  "version": "1.0.0",
+  "bundleSha256": "1807561d43d19dd174cbd12687d36266d47ba8663c7285afb92d122fcd336eb4",
+  "reactionForge": {
+    "version": "0.4.0",
+    "output": "vendor/reaction-forge/reactionForge.js",
+    "sourceCommit": "28d698319c542892fcae75cbc04b91a2bb5617cf",
+    "sourceSha256": "324062b80500a022d2ef601ca96d31f07aaee85dc3dc6768feb8ae6884e33cf7",
+    "channel": "experimental",
+    "source": "vendored"
+  },
+  "gates": {
+    "node": {
+      "tests": 84,
+      "passed": 84,
+      "failed": 0,
+      "logSha256": "98baf88bbaf62ef57fc9727a3d4efca21ccc74d1427be31e043fe2956eefd9d7"
+    },
+    "browser": {
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "logSha256": "b6b6e857777b0812130585d285de7090bb0d9f21ff378e2686f3436e696ced2a"
+    }
+  },
+  "types": "passed",
+  "deterministicBuild": "node build.js --check passed",
+  "archives": {
+    "grammar-forge-types.zip": "877dfa407812f0117235d41d5f40bfea7ed97414e07ebea53411146836c305f8",
+    "grammar-forge-browser.zip": "4682ffe952bae367ffe116e8fc5908098ed008236a53770c8a39177771980875"
+  },
+  "browser": "Packaged Chromium driven by Playwright; desktop 1440x1100 and mobile 390x844, both screenshots visually inspected.",
+  "rfPublishedCI": {
+    "commit": "28d698319c542892fcae75cbc04b91a2bb5617cf",
+    "url": "https://github.com/andro951/ReactionForge/actions/runs/48267777076",
+    "conclusion": "success",
+    "nodePassed": 446,
+    "browserPassed": 44
+  }
+}

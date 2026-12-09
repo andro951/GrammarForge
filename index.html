@@ -1,10 +1,42 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Grammar Forge</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GrammarForge · Language workshop</title>
+  <link rel="stylesheet" href="examples/workshop.css">
 </head>
 <body>
-  <script src="loader.js"></script>
+  <main>
+    <header><p class="eyebrow">GRAMMARFORGE / SCRIPTFORGE</p><h1>Language workshop</h1><p>Compile a language, calculate with live values, and continue a script from a saved checkpoint.</p><div class="versions" id="versions"></div></header>
+    <section class="panel equation-panel">
+      <div class="section-heading"><span class="number">01</span><div><h2>Shared expressions</h2><p>Uppercase names resolve through RF globals. Lowercase names are local parameters.</p></div></div>
+      <label for="expression">Expression</label><input id="expression" spellcheck="false" value="Gold + ProductionRate * duration">
+      <div class="fields"><label>Gold <input id="gold" type="number" value="10" step="any"></label><label>ProductionRate <input id="rate" type="number" value="2" step="any"></label><label>duration <input id="duration" type="number" value="3" step="any"></label></div>
+      <div class="result-line"><span>Live result</span><output id="expression-result">—</output></div><p id="expression-error" role="status" class="error"></p>
+      <p class="precision">Exact arithmetic: <code>1 / 3 + 1 / 6</code> = <strong id="fraction-result">—</strong></p>
+    </section>
+    <section class="panel">
+      <div class="section-heading"><span class="number">02</span><div><h2>Your grammar</h2><p>This grammar parses a comma-separated list of integers.</p></div></div>
+      <label for="grammar">Grammar definition</label><textarea id="grammar" rows="4" spellcheck="false">list : INT...
+INT : /[0-9]+/ (int)</textarea>
+      <label for="grammar-input">Input</label><input id="grammar-input" value="12, 34, 56" spellcheck="false">
+      <button id="parse">Parse input</button><pre id="parse-result" aria-live="polite"></pre>
+    </section>
+    <section class="panel script-panel">
+      <div class="section-heading"><span class="number">03</span><div><h2>Pause. Save. Continue.</h2><p>The first gold change happens once. A saved continuation includes the script’s active frames.</p></div></div>
+      <label for="script">Script</label><textarea id="script" rows="6" spellcheck="false">Gold = Gold + 1;
+let bonus = yield("Choose a bonus");
+Gold = Gold + bonus;
+return Gold;</textarea>
+      <div class="actions"><button id="run">Run script</button><button id="save" class="secondary" disabled>Save state</button><button id="restore" class="secondary" disabled>Restore state</button></div>
+      <div class="resume-row"><label for="answer">Resume value</label><input id="answer" type="number" value="5"><button id="resume" disabled>Continue</button></div>
+      <pre id="script-result" aria-live="polite">Ready to run.</pre>
+    </section>
+    <footer>One ReactionForge instance · compiled grammars · exact fractions · native snapshots</footer>
+  </main>
+  <script src="vendor/reaction-forge/reactionForge.js"></script>
+  <script src="dist/grammarForge.js"></script>
+  <script src="examples/workshop.js"></script>
 </body>
 </html>
