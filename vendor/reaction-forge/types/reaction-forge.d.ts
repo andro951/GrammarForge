@@ -226,7 +226,8 @@ declare namespace ReactionForge {
         own<T>(item:T):T;trackField(field:string,id?:string):unknown;untrackField(id:string):unknown;dispose():void;
     }
     class ReactiveList<T> implements Iterable<T> {constructor(name:string,values?:Iterable<T>,options?:{type?:TypeDescriptor;snapshot?:SnapshotBinding});readonly length:number;at(index:number):T|undefined;toArray():T[];includes(item:T):boolean;indexOf(item:T):number;add(item:T):unknown;remove(item:T):unknown;replace(values:Iterable<T>):unknown;clear():unknown;[Symbol.iterator]():Iterator<T>}
-    class ReactiveMap<K,V> implements Iterable<[K,V]> {constructor(name:string,entries?:Iterable<[K,V]>,options?:{keyType?:TypeDescriptor;valueType?:TypeDescriptor;snapshot?:SnapshotBinding});readonly size:number;get(key:K):V|undefined;has(key:K):boolean;set(key:K,value:V):unknown;delete(key:K):unknown;keys():Iterable<K>;values():Iterable<V>;[Symbol.iterator]():Iterator<[K,V]>}
+    type SelectedScalar = string|number|boolean|bigint|null|undefined;
+    class ReactiveMap<K,V> implements Iterable<[K,V]> {constructor(name:string,entries?:Iterable<[K,V]>,options?:{keyType?:TypeDescriptor;valueType?:TypeDescriptor;snapshot?:SnapshotBinding});readonly size:number;get(key:K):V|undefined;has(key:K):boolean;select<R extends SelectedScalar>(key:K,project:(value:V|undefined)=>R):R;set(key:K,value:V):unknown;delete(key:K):unknown;keys():Iterable<K>;values():Iterable<V>;[Symbol.iterator]():Iterator<[K,V]>}
     type CollectionKey = string|number|boolean|bigint;
     interface CollectionViewOptions<T> {key?:(item:T,sourceKey?:unknown)=>CollectionKey;filter?:(item:T,sourceKey?:unknown)=>boolean;sortBy?:(item:T,sourceKey?:unknown)=>unknown;compare?:(a:unknown,b:unknown)=>number;descending?:boolean;groupBy?:(item:T,sourceKey?:unknown)=>CollectionKey|null;compareGroups?:(a:unknown,b:unknown)=>number}
     class ReactiveCollectionView<T=unknown> implements Iterable<T> {
@@ -257,6 +258,7 @@ declare namespace ReactionForge {
         mutationSource(path?:DocumentPath):DocumentMutationSource;
         createSnapshotHelper(id:string):SnapshotHelper;dispose():void;
         static isView(value:unknown):boolean;static snapshot<V>(value:V):V;
+        static selectField<T,K extends keyof T,R extends SelectedScalar>(record:T,key:K,project:(value:T[K])=>R):R;
         projectBefore<R>(changes:ReadonlyArray<DocumentInverseChange>,project:(before:DocumentReadOnly<T>)=>R):DocumentReadOnly<R>;
         static projectBefore<T,R>(current:T,changes:ReadonlyArray<DocumentInverseChange>,project:(before:DocumentReadOnly<T>)=>R):DocumentReadOnly<R>;
     }
@@ -305,20 +307,130 @@ declare namespace ReactionForge {
         interface ElementOptions {document?:Document;element?:HTMLElement|null;tag?:string;shown?:boolean;scheduler?:RenderScheduler|null;ownsElement?:boolean}
         interface MarkupOptions {key?:(node:Node)=>unknown}
         interface VirtualAnchor {key:unknown;index:number;offset:number;followingBottom:boolean}
-        interface VirtualOptions<T> {key?:(item:T,index:number)=>unknown;update?:(row:Element,item:T,index:number)=>void;estimatedHeight?:number;variableHeight?:boolean;overscan?:number;resetKey?:()=>unknown;indexOfKey?:(key:unknown)=>number;followBottom?:boolean;followOnReachBottom?:boolean}
-        class RenderScheduler {constructor(options?:{auto?:boolean;onError?:(error:Error)=>void});readonly hasPendingWork:boolean;flush():void;measure(callback:()=>void):void;write(callback:()=>void):void;cancel(callback:()=>void):void;dispose():void}
-        class Binding {refresh():void;dispose():void}
-        class Element {
-            constructor(name:string,options?:ElementOptions);readonly element:HTMLElement;readonly isActive:boolean;readonly isDisposed:boolean;readonly children:readonly Element[];readonly scheduler:RenderScheduler;
-            mount(target:HTMLElement):this;unmount():this;show():this;hide():this;dispose():void;own<T>(resource:T):T;
-            setStyle(style:Partial<CSSStyleDeclaration>):this;setText(text:unknown):this;
-            add(child:Element):Element;addPanel(name:string,options?:ElementOptions):Panel;addText(name:string,text?:unknown,options?:ElementOptions):Element;
-            bindText(source:unknown|Readable<unknown>|(()=>unknown)):Binding;
-            bindMarkup(source:string|Readable<string>|(()=>string),options?:MarkupOptions):Binding;
-            bindVirtualChildren<T>(source:ReactiveCollectionView<T>|{length:number;at(index:number):T|undefined}|{count():number;itemAt(index:number):T},create:(item:T,index:number)=>Element,options?:VirtualOptions<T>):VirtualList;
+        type VirtualSource<T> = ReactiveCollectionView<T>|{length:number;at(index:number):T|undefined}|{count():number;itemAt(index:number):T};
+        interface VirtualOptions<T> {key?:(item:T,index:number)=>unknown;update?:((row:Element,item:T,index:number)=>void)|null;estimatedHeight?:number;variableHeight?:boolean;overscan?:number;resetKey?:()=>unknown;indexOfKey?:((key:unknown)=>number)|null;followBottom?:boolean;followOnReachBottom?:boolean;viewport?:HTMLElement;rowLayout?:"absolute"|"table";columns?:number}
+        class RenderScheduler {constructor(options?:{auto?:boolean;onError?:(error:Error)=>void;requestFrame?:(callback:FrameRequestCallback)=>number;cancelFrame?:(id:number)=>void});readonly hasPendingWork:boolean;flush():void;visibility(callback:()=>void):void;measure(callback:()=>void):void;write(callback:()=>void):void;afterFlush(callback:()=>void):void;cancel(callback:()=>void):void;dispose():void}
+        class Binding {refresh(options?:{force?:boolean}):void;flush():void;dispose():void}
+        interface ElementSizeOptions {ResizeObserver?:typeof ResizeObserver|null}
+        interface ElementSize {
+            readonly owner:Element;readonly width:NumberVariable;readonly height:NumberVariable;
+            activate():void;deactivate():void;refresh():void;dispose():void;
         }
+        interface TextFitOptions {min?:number;max?:number|"css";steps?:number;renderedRange?:boolean;heightBoundary?:HTMLElement|null;wrapBelow?:number|null}
+        interface TextFitController {readonly isDisposed:boolean;readonly running:boolean;readonly heightBoundary:HTMLElement|null;readonly wrapBelow:number|null;readonly fitPasses:number;readonly measurementPasses:number;readonly cacheHits:number;refresh(options?:{force?:boolean}):void;dispose():void}
+        class Element {
+            constructor(name:string,options?:ElementOptions);static get(element?:HTMLElement|null):Element|undefined;readonly element:HTMLElement;readonly document:Document;readonly name:string;readonly isMounted:boolean;readonly isActive:boolean;readonly isDisposed:boolean;readonly children:readonly Element[];readonly scheduler:RenderScheduler;readonly parent:Element|null;readonly shown:BooleanVariable;
+            mount(target:HTMLElement|DocumentFragment):this;mountInPlace():this;unmount():this;setAvailable(available:boolean):this;show():this;hide():this;toggle():this;dispose():void;own<T>(resource:T):T;
+            setStyle(style:Partial<CSSStyleDeclaration>):this;setText(text:unknown):this;
+            readonly textFitter:TextFitController|null;fitText(options?:TextFitOptions):TextFitController;
+            observeSize(options?:ElementSizeOptions):ElementSize;
+            add<T extends Element>(child:T,options?:{inPlace?:boolean}):T;adopt(element:HTMLElement|Element,options?:{name?:string;ownsElement?:boolean}):Element;remove<T extends Element>(child:T,options?:{dispose?:boolean}):T;
+            addPanel(name:string,options?:ElementOptions):Panel;addText(name:string,text?:unknown,options?:ElementOptions):Element;addButton(name:string,text:unknown,onClick?:((event:Event,element:Element)=>void)|null,options?:ElementOptions):Button;addInput(name:string,options?:InputOptions):Input;
+            bind<T>(name:string,source:T|Readable<T>|(()=>T),apply:(value:T,owner:Element)=>void,options?:{type?:TypeDescriptor;equals?:(a:T,b:T)=>boolean;snapshot?:(value:T)=>T;phase?:"write"|"visibility"}):Binding;
+            bindText(source:unknown|Readable<unknown>|(()=>unknown)):Binding;
+            bindProperty(property:string,source:unknown|Readable<unknown>|(()=>unknown),type?:TypeDescriptor):Binding;bindAttribute(name:string,source:unknown|Readable<unknown>|(()=>unknown)):Binding;
+            bindClass(name:string,source:unknown|Readable<unknown>|(()=>unknown)):Binding;bindStyle(name:string,source:unknown|Readable<unknown>|(()=>unknown),format?:(value:any)=>unknown):Binding;
+            bindShown(source:boolean|Readable<boolean>|(()=>boolean)):this;onVisibility(callback:(active:boolean)=>void):()=>boolean;on(type:string,callback:(event:any,element:Element)=>void,options?:boolean|AddEventListenerOptions):()=>void;
+            bindChildren<T>(source:Iterable<T>|Readable<Iterable<T>>|(()=>Iterable<T>),create:(item:T,index:number)=>Element,options?:{key?:(item:T,index:number)=>unknown;update?:(row:Element,item:T,index:number)=>void;equals?:(a:T[],b:T[])=>boolean}):{refresh():void;dispose():void};
+            makeRow(options?:{gap?:number|string;padding?:number|string;scroll?:boolean;wrap?:boolean}):this;makeColumn(options?:{gap?:number|string;padding?:number|string;scroll?:boolean}):this;refresh():void;
+            bindMarkup(source:string|Readable<string>|(()=>string),options?:MarkupOptions):Binding;
+            bindVirtualChildren<T>(source:VirtualSource<T>,create:(item:T,index:number)=>Element,options?:VirtualOptions<T>):VirtualList<T>;
+        }
+        interface ExternalVisibilityState {visible:boolean;displayed:boolean;collapsed:boolean;summary:HTMLElement|null}
+        type VisibilityPolicy = (element:HTMLElement,state:ExternalVisibilityState)=>boolean|void;
+        interface ViewScopeOptions {scope?:Scope|null;scheduler?:RenderScheduler|null;root?:HTMLElement|null;visibility?:((element:HTMLElement,cache:Map<HTMLElement,ExternalVisibilityState>)=>boolean)|null;policy?:VisibilityPolicy|null}
+        interface OwnedView {
+            readonly host:HTMLElement;readonly root:Element;readonly disposed:boolean;
+            adopt(element:HTMLElement|string,key?:string):Element;text(element:HTMLElement|string,source:unknown):Element;markup(element:HTMLElement|string,source:unknown):Element;
+            variable<T>(key:string,value:T,type?:TypeDescriptor):Variable<T>;document<T>(key:string,value:T):ReactiveDocument<T>;state<T>(key:string,value:T):T;own<T>(resource:T):T;dispose():void;
+        }
+        interface ViewScopeEntry {readonly root:HTMLElement;readonly views:Element[];readonly removeRoot:boolean;readonly observeRoot:boolean;readonly visible:boolean|null;readonly connected:boolean}
+        interface DescendantBinding {readonly isDisposed:boolean;readonly size:number;flush():void;dispose():void}
+        class ViewScope {
+            constructor(options?:ViewScopeOptions);static forScope(scope:Scope,options?:ViewScopeOptions):ViewScope;static get(scope?:Scope|null):ViewScope|undefined;
+            readonly scheduler:RenderScheduler;readonly isDisposed:boolean;readonly disposed:boolean;readonly entries:Map<HTMLElement,ViewScopeEntry>;readonly elements:WeakSet<HTMLElement>;
+            readonly diagnostics:Readonly<{reconciliations:number;mutationCandidates:number;visibilityBatches:number;matchScans:number;matchSetups:number;roots:number;matchedElements:number}>;resetDiagnostics():void;
+            create(host:HTMLElement,options?:{name?:string;ownsElement?:boolean}):OwnedView;
+            bindDescendants(selector:string,factory:(element:HTMLElement,existing:Element|undefined)=>(()=>unknown)|{dispose():unknown}|void|null,options?:{onContent?:((element:HTMLElement)=>void)|null}):DescendantBinding;
+            register(host:HTMLElement,views:Element[],options?:{removeRoot?:boolean;append?:boolean;observeRoot?:boolean}):ViewScopeEntry;release(host:HTMLElement,view:Element):void;
+            reconcile():void;refresh():void;disposeWithin(host:HTMLElement):void;dispose(host?:HTMLElement,options?:{preserveRoot?:boolean}):void;
+        }
+        function externalVisible(element:HTMLElement,cache?:Map<HTMLElement,ExternalVisibilityState>,policy?:VisibilityPolicy):boolean;
         class Panel extends Element {}
-        class VirtualList {readonly renderedCount:number;readonly visibleRange:{start:number;end:number};readonly followingBottom:boolean;readonly content:Panel;
+        interface ButtonActionOptions<R = unknown,E = unknown> {
+            disabled?:boolean|Readable<boolean>|(()=>boolean);pending?:boolean|Readable<boolean>|(()=>boolean);
+            onResult?:((result:R,action:ButtonAction)=>unknown)|null;onError?:((error:unknown,action:ButtonAction)=>E|Promise<E>)|null;
+            restoreFocus?:boolean;bindDisabled?:boolean|"preserve";checkDisabled?:boolean;bindClick?:boolean;
+        }
+        class ButtonAction<R = unknown,E = unknown> {
+            constructor(owner:Element,action:(event:Event|undefined,controller:ButtonAction)=>R|Promise<R>,options?:ButtonActionOptions<R,E>);
+            readonly owner:Element;readonly isDisposed:boolean;readonly pending:BooleanVariable;readonly error:StringVariable;
+            execute(event?:Event):R|E|Promise<R|E>|undefined;dispose():void;
+        }
+        class Button extends Element {
+            constructor(name:string,text:unknown,onClick?:((event:Event,element:Element)=>void)|null,options?:ElementOptions);
+            bindAction<R>(action:(event:Event|undefined,controller:ButtonAction)=>R|Promise<R>,options?:ButtonActionOptions<R,never>&{onError?:null}):ButtonAction<R,never>;
+            bindAction<R,E = unknown>(action:(event:Event|undefined,controller:ButtonAction)=>R|Promise<R>,options:ButtonActionOptions<R,E>):ButtonAction<R,E>;
+        }
+        interface InputOptions extends ElementOptions {type?:string}
+        interface InputBindingOptions<T> {parse?:(value:string)=>T;format?:(value:T)=>string;event?:string;onError?:((error:unknown,input:Input)=>void)|null}
+        class Input extends Element {
+            constructor(name:string,options?:InputOptions);
+            bindValue<T>(variable:Variable<T>,options?:InputBindingOptions<T>):{dispose():void};
+            bindChecked(variable:Variable<boolean>,options?:{event?:string}):{dispose():void};
+            bindDraft<T>(source:Readable<T>|(()=>T),options?:FormFieldOptions<T>):FormField<T>;
+        }
+        class TextArea extends Input {}
+        class Select extends Input {}
+        interface FormFieldOptions<T = unknown> {
+            key?:string;read?:unknown|Readable<unknown>|(()=>unknown);write?:((value:T,field:FormField<T>)=>void)|null;
+            property?:"value"|"checked";parse?:(value:string|boolean,field:FormField<T>)=>T;format?:((value:any)=>string|boolean)|null;
+            validate?:((value:T,field:FormField<T>)=>string|null|undefined)|null;errorElement?:Element|null;
+            events?:string[];eventOptions?:boolean|AddEventListenerOptions;shown?:boolean|Readable<boolean>|(()=>boolean);
+        }
+        class FormField<T = unknown> {
+            constructor(view:Element,options?:FormFieldOptions<T>);readonly view:Element;readonly key:string;readonly property:"value"|"checked";
+            readonly isDisposed:boolean;readonly dirty:boolean;readonly conflicted:boolean;readonly error:string|null;readonly value:string|boolean;
+            set(value:unknown):this;parsedValue():T;validate():{valid:boolean;value:T|undefined;error:string|null};accept():this;reset():this;cancel():this;dispose():void;
+        }
+        interface FormValidation {valid:boolean;values:Record<string,unknown>;errors:Record<string,string>}
+        interface FormApplyResult<R = unknown> {applied:boolean;result?:R;errors?:Record<string,string>;pending?:boolean;disposed?:boolean}
+        class FormFields {
+            constructor(owner:Element,fields:Array<FormFieldOptions<any>&{view:Element}>,options?:{submit?:((values:Record<string,unknown>,form:FormFields)=>unknown)|null});
+            readonly owner:Element;readonly fields:Map<string,FormField>;readonly isDisposed:boolean;readonly dirty:boolean;readonly conflicted:boolean;
+            readonly pending:boolean;readonly error:string|null;field(key:string):FormField;value(key:string):string|boolean;set(key:string,value:unknown):this;
+            accept():this;reset():this;cancel():this;validate():FormValidation;apply<R = unknown>(submit?:((values:Record<string,unknown>,form:FormFields)=>R|Promise<R>)|null):Promise<FormApplyResult<R>>;dispose():void;
+        }
+        class PopupButtonInfo {constructor(text:string,onClick?:((event:Event,popup:Popup)=>void)|null,options?:{closeWhenClicked?:boolean});text:string;onClick:((event:Event,popup:Popup)=>void)|null;closeWhenClicked:boolean}
+        interface PopupOptions extends ElementOptions {
+            buttons?:PopupButtonInfo[];modal?:boolean;compose?:boolean;content?:Element|((slot:Panel,popup:Popup)=>void)|null;
+            actions?:Element|((slot:Panel,popup:Popup)=>void)|null;focusRoot?:HTMLElement|null;
+            initialFocus?:HTMLElement|Element|string|((popup:Popup)=>HTMLElement|Element|string|null)|null;
+            closeOnEscape?:boolean;closeOnBackdrop?:boolean;restoreFocus?:boolean;
+            onRequestClose?:((reason:string,popup:Popup,event:Event|null)=>boolean|void)|null;onClose?:((reason:string,popup:Popup)=>void)|null;
+            onKeyDown?:((event:KeyboardEvent,popup:Popup)=>boolean|void)|null;className?:string|null;style?:Partial<CSSStyleDeclaration>|null;
+        }
+        class Popup extends Element {
+            constructor(name:string,title:unknown,message?:unknown,options?:PopupOptions);static topmost(document?:Document):Popup|null;
+            readonly title:Element|null;readonly message:Element|null;readonly content:Panel|null;readonly actions:Panel|null;readonly buttonPanel:Panel|null;readonly buttons:Button[];
+            modal:boolean;closeOnEscape:boolean;closeOnBackdrop:boolean;open(target?:HTMLElement):this;requestClose(reason?:string,event?:Event|null):boolean;focusInitial():this;
+        }
+        class InfoPopup extends Popup {}
+        interface ToolbarMeasurement {control:HTMLElement;button:HTMLElement;priority:number;width:number;labelWidth:number;fontSize:number;padding:number}
+        interface ResponsiveToolbarOptions {
+            container?:HTMLElement;measurementParent?:HTMLElement;controls?:()=>Iterable<HTMLElement>;button?:(control:HTMLElement,index:number)=>HTMLElement;
+            label?:(button:HTMLElement)=>HTMLElement|null;icon?:(button:HTMLElement)=>HTMLElement|null;priority?:(control:HTMLElement)=>number;
+            overflowClass?:string;cacheKey?:()=>unknown;minimumLabelScale?:number;onResize?:((toolbar:ResponsiveToolbar)=>void)|null;
+            onOverflow?:((control:HTMLElement,hidden:boolean,toolbar:ResponsiveToolbar)=>void)|null;ResizeObserver?:typeof ResizeObserver|null;
+        }
+        class ResponsiveToolbar {
+            constructor(owner:Element,options?:ResponsiveToolbarOptions);readonly owner:Element;readonly container:HTMLElement;readonly measurementParent:HTMLElement;
+            readonly measurementPasses:number;readonly layoutPasses:number;readonly measurement:{key:string;controls:HTMLElement[];measurements:ToolbarMeasurement[];gap:number}|null;
+            static fit<T>(candidates:Array<{control:T;priority:number;width:number}>,available:number):Set<T>;
+            schedule():void;invalidateMeasurement():void;layout():void;activate():void;deactivate():void;dispose():void;
+        }
+        class VirtualListLayout {constructor(count?:number,options?:{estimatedHeight?:number;variableHeight?:boolean});readonly count:number;readonly totalHeight:number;readonly measuredCount:number;readonly estimatedHeight:number;readonly variableHeight:boolean;setCount(count:number):boolean;resetMeasurements():boolean;offsetAt(index:number):number;heightAt(index:number):number;setHeight(index:number,height:number):boolean;indexAt(offset:number):number;range(scrollTop:number,viewportHeight:number,overscan?:number):Readonly<{start:number;end:number;top:number;total:number}>}
+        class VirtualList<T = unknown> {constructor(owner:Element,source:VirtualSource<T>,create:(item:T,index:number)=>Element,options?:VirtualOptions<T>);readonly owner:Element;readonly renderedCount:number;readonly visibleRange:{start:number;end:number};readonly followingBottom:boolean;readonly content:Element;readonly viewport:HTMLElement;readonly layout:VirtualListLayout;
             captureAnchor():VirtualAnchor;restoreAnchor(anchor:VirtualAnchor):void;scrollToKey(key:unknown,options?:{align?:"start"|"center"|"end"}):boolean;
             scrollToIndex(index:number,options?:{align?:"start"|"center"|"end"}):void;setFollowBottom(follow:boolean):void;refresh():void;resetMeasurements():void;dispose():void;
         }

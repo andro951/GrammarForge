@@ -1,8 +1,8 @@
 {
-  "version": "0.5.0",
+  "version": "0.6.0",
   "output": "vendor/reaction-forge/reactionForge.js",
-  "sourceCommit": "28b77510de7f382f0998210e59be72ddda8e4f2c",
-  "sourceSha256": "b7b39e72e5b6bbab8973e1768ed3b439d70940d5bd1c57733653c0b85fd5407c",
+  "sourceCommit": "1065175fe759b170c5b393ea1074fbde90635cf5",
+  "sourceSha256": "0168365069a9975e59afaa6c3c5b999308639a7d594132c42ef4c91dc9eda0f9",
   "channel": "experimental",
   "source": "vendored"
 }

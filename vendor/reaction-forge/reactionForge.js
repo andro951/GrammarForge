@@ -1,4 +1,4 @@
-// ReactionForge version: 0.5.0
+// ReactionForge version: 0.6.0
 "use strict";
 
 (() => {
@@ -2944,6 +2944,26 @@
         }
     }
 
+    //A selected keyed read is another fine collection dependency, like has(key).
+    //Only demanded selectors are retained; they never own or serialize source data.
+    class CollectionSelectionSignal extends CollectionReadSignal {
+        constructor(owner, key, selectors, project, observed) {
+            super(owner, selectors, project, observed);
+            this.sourceKey = key;
+            this.project = project;
+            this.owner = owner;
+        }
+        _unlinkIfUnused() {
+            super._unlinkIfUnused();
+            if (this.map.size === 0) this.owner._selectedReads.delete(this.sourceKey);
+        }
+    }
+    const selectedCollectionValue = (project, value) => {
+        const selected = readCollectionPure(() => project(value));
+        if (selected !== undefined) collectionPrimitiveType(selected);
+        return selected;
+    };
+
     const collectionType = type => type === undefined ? undefined : requireVariableType(type);
     const collectionValue = (type, value, identity = false) => {
         if (type === undefined)
@@ -3234,6 +3254,7 @@
             this._keyReads = new Map();
             this._hasReads = new Map();
             this._keysReads = new Map();
+            this._selectedReads = new Map();
             registerSnapshotOption(this, snapshot);
         }
 
@@ -3247,6 +3268,21 @@
         }
         has = (key) => {
             return this._observe(this._hasReads, key, this._items.has(key));
+        }
+        select = (key, project) => {
+            if (typeof project !== `function`) throw new TypeError(`A collection selector must be a pure function.`);
+            if (currentCalculation === null || currentCalculation._tracksInputs === false)
+                return selectedCollectionValue(project, this._items.get(key));
+            let selectors = this._selectedReads.get(key);
+            let signal = selectors?.get(project);
+            if (!signal) {
+                const selected = selectedCollectionValue(project, this._items.get(key));
+                if (!selectors) this._selectedReads.set(key, selectors = new Map());
+                signal = new CollectionSelectionSignal(this, key, selectors, project, selected);
+                selectors.set(project, signal);
+            }
+            try { signal.value; return signal.observed; }
+            finally { signal._unlinkIfUnused(); }
         }
         entries = () => {
             this._trackRead();
@@ -3270,7 +3306,8 @@
 
         set = (key, value) => {
             this._assertMutable();
-            if (needsMutationTransaction(this)) return transaction(() => this.set(key, value), { record: false }).result;
+            if (needsMutationTransaction(this) || this._selectedReads.size && currentStateTransaction === null && !replayingStateChange)
+                return transaction(() => this.set(key, value), { record: false }).result;
             key = collectionValue(this.keyType, key, true);
             value = collectionValue(this.elementType, value);
             const hadKey = this._items.has(key);
@@ -3290,7 +3327,8 @@
         }
         delete = (key) => {
             this._assertMutable();
-            if (needsMutationTransaction(this)) return transaction(() => this.delete(key), { record: false }).result;
+            if (needsMutationTransaction(this) || this._selectedReads.size && currentStateTransaction === null && !replayingStateChange)
+                return transaction(() => this.delete(key), { record: false }).result;
             if (!this._items.has(key))
                 return false;
 
@@ -3314,7 +3352,8 @@
 
         replace = entries => {
             this._assertMutable();
-            if (needsMutationTransaction(this)) return transaction(() => this.replace(entries), { record: false }).result;
+            if (needsMutationTransaction(this) || this._selectedReads.size && currentStateTransaction === null && !replayingStateChange)
+                return transaction(() => this.replace(entries), { record: false }).result;
             const replacement = this._makeMap(entries);
             const before = [...this._items];
             const after = [...replacement];
@@ -3342,12 +3381,16 @@
             if (change?.kind === "set" || change?.kind === "delete") {
                 this._keyReads.get(change.key)?.update(this._items.get(change.key));
                 this._hasReads.get(change.key)?.update(this._items.has(change.key));
+                for (const signal of this._selectedReads.get(change.key)?.values() ?? [])
+                    signal.update(selectedCollectionValue(signal.project, this._items.get(change.key)));
             }
             else {
                 for (const [key, signal] of this._keyReads)
                     signal.update(this._items.get(key));
                 for (const [key, signal] of this._hasReads)
                     signal.update(this._items.has(key));
+                for (const [key, selectors] of this._selectedReads)
+                    for (const signal of selectors.values()) signal.update(selectedCollectionValue(signal.project, this._items.get(key)));
             }
             if (change?.keysChanged)
                 this._keysReads.get(null)?.update(null, true);
@@ -6929,6 +6972,16 @@
         snapshot(path = []) { return documentCopy(this.at(path)); }
         static isView(value) { return value !== null && typeof value === `object` && documentViews.has(value); }
         static snapshot(value) { return documentCopy(value); }
+        static selectField(record, key, project) {
+            const node = documentViews.get(record);
+            if (!node || node.array || typeof key !== `string` || typeof project !== `function`)
+                throw new TypeError(`selectField requires a document record, field name and pure scalar selector.`);
+            node.document._assertLive();
+            const slot = node.peek(key);
+            if (slot instanceof DocumentNode || slot instanceof DocumentBinding)
+                throw new TypeError(`selectField requires an owned scalar field; use native bindings for externally owned values.`);
+            return node.collection().select(key, project);
+        }
         static projectBefore(current, changes, project) { return projectDocumentBefore(current, changes, project); }
         projectBefore(changes, project) { return projectDocumentBefore(this.value, changes, project); }
         pathOf(value) { const node = documentViews.get(value); return node?.document === this ? node.path() : null; }
@@ -16339,11 +16392,12 @@
             this.variable.subscribe(this.refresh);
             this.refresh();
         }
-        refresh = () => {
+        refresh = ({ force = false } = {}) => {
             assertUIMutationAllowed();
             if (this._reader === null || this._disposed)
                 return;
 
+            if (force) this._hasValue = false;
             this._scheduler[this._phase](this.flush);
         }
         flush = () => {
@@ -16386,6 +16440,7 @@
                 this.owner._bindings.delete(this.name);
         }
     }
+
 
     // Reconcile trusted application markup without replacing retained controls or
     // text nodes. This is a presentation primitive, not an HTML sanitizer.
@@ -16530,10 +16585,10 @@
             this.element = element ?? documentObject.createElement(tag);
             if (typeof ownsElement !== `boolean`) throw new TypeError(`Element ownership must be boolean.`);
             this._ownsElement = ownsElement;
-            this._preservedElementState = { hidden:this.element.hidden, display:this.element.style.display };
+            this._preservedElementState = { hidden:this.element.hidden, display:this.element.style.display, hadStyle:this.element.hasAttribute(`style`) };
             this.name = name;
             this.safeName = `UI${UIElement._nextId++}_${name.replace(/\W/g, `_`)}`;
-            this.element.id ||= name;
+            if (element === null || ownsElement) this.element.id ||= name;
             this.parent = null;
             this._children = [];
             this._bindings = new Map();
@@ -16543,6 +16598,7 @@
             this._scheduler = scheduler;
             this._ownsScheduler = false;
             this._mounted = false;
+            this._externalAvailable = true;
             this._available = false;
             this._active = false;
             this._disposed = false;
@@ -16551,14 +16607,32 @@
             this._virtualController = null;
             this._asyncController = null;
             this._fitter = null;
+            this._adoptedElements = new Map();
+            this._adoptionOwners = new Set();
+            this._presentedVisibility = null;
             this.shown = new BooleanVariable(`${this.safeName}Shown`, Boolean(shown));
             this.rect = new DynamicRectangle(this.safeName);
             this._shownCalculation = () => true;
             this._visibilityBinding = new UIBinding(this, `Visibility`, () => Boolean(this.shown.value && this._shownCalculation()), this._setActive, { type: VariableType.BOOLEAN, phase: `visibility` });
-            this.element.hidden = true;
-            this.element.style.display = `none`;
+            // Borrowed HTML keeps its native layout until the first scheduled
+            // visibility delivery. Construction must not blur an existing input,
+            // reset a selection, or perturb the geometry of a mounted iframe.
+            if (element === null || ownsElement) this._writeVisibility(false);
+            let owners = UIElement._elements.get(this.element);
+            if (!owners) UIElement._elements.set(this.element, owners = new Set());
+            owners.add(this);
         }
         static _nextId = 1;
+        static _elements = new WeakMap();
+        static get(element) {
+            let borrowed;
+            for (const view of UIElement._elements.get(element) ?? []) {
+                if (view.isDisposed) continue;
+                if (view._ownsElement) return view;
+                borrowed ??= view;
+            }
+            return borrowed;
+        }
 
         //#region Composition and mounting
 
@@ -16583,7 +16657,7 @@
             if (this._disposed)
                 throw new Error(`UI element ${this.name} is disposed.`);
         }
-        add = (child) => {
+        add = (child, { inPlace = false } = {}) => {
             this._assertAlive();
             if (!(child instanceof UIElement) || child._disposed)
                 throw new Error(`Child must be a live UIElement.`);
@@ -16611,7 +16685,7 @@
             if (child.parent?._listController !== null && child.parent?._listController !== undefined)
                 throw new Error(`Remove a keyed child through its source collection.`);
 
-            child.unmount();
+            child._detach({ preserveElement: inPlace });
             if (child._ownsScheduler) {
                 child._scheduler.dispose();
                 child._scheduler = null;
@@ -16620,13 +16694,51 @@
 
             child.parent = this;
             this._children.push(child);
-            this.element.appendChild(child.element);
+            if (!inPlace) this.element.appendChild(child.element);
+            child._inPlace = inPlace;
+            if (inPlace) this._indexAdopted(child);
+            for (const adopted of child._adoptedElements.values()) this._indexAdopted(adopted);
             if (child._bindings.has(`Rectangle`) && (!this.element.style.position || this.element.style.position === `static`))
                 this.element.style.position = `relative`;
 
             if (this._active)
                 child._connect(true);
 
+            return child;
+        }
+        _indexAdopted(child) {
+            for (let owner = this; owner; owner = owner.parent) {
+                owner._adoptedElements.set(child.element, child);
+                child._adoptionOwners.add(owner);
+            }
+        }
+        _unindexAdoptedAncestors() {
+            for (let owner = this.parent; owner; owner = owner.parent)
+                for (const child of [this, ...this._adoptedElements.values()]) {
+                    if (owner._adoptedElements.get(child.element) === child) owner._adoptedElements.delete(child.element);
+                    child._adoptionOwners.delete(owner);
+                }
+        }
+        adopt = (element, { name = `${this.name}.Adopted`, ownsElement = false } = {}) => {
+            this._assertAlive();
+            const node = element instanceof UIElement ? element.element : element;
+            if (!node || node.nodeType !== 1 || node.ownerDocument !== this.document)
+                throw new TypeError(`An adopted element must belong to this document.`);
+            if (node === this.element) return this;
+            const previous = this._adoptedElements.get(node);
+            if (previous && !previous.isDisposed) return previous;
+            // The nearest already adopted ancestor supplies logical visibility.
+            // Discovering a parent later reparents only ownership, never the DOM.
+            let parent = this;
+            for (let ancestor = node.parentElement; ancestor && ancestor !== this.element; ancestor = ancestor.parentElement) {
+                const candidate = this._adoptedElements.get(ancestor);
+                if (candidate && !candidate.isDisposed) { parent = candidate; break; }
+            }
+            const child = element instanceof UIElement ? element : new UIElement(name, { element: node, ownsElement });
+            parent.add(child, { inPlace: true });
+            this._indexAdopted(child);
+            for (const sibling of [...parent._children])
+                if (sibling !== child && sibling._inPlace && node.contains(sibling.element)) child.add(sibling, { inPlace: true });
             return child;
         }
         addPanel = (name, options = {}) => this.add(new UIElementDiv(name, { ...options, document: this.document }));
@@ -16654,33 +16766,46 @@
             if (target === this.element || this.element.contains(target))
                 throw new Error(`Cannot mount an element into its descendant.`);
 
+            this._ensureScheduler();
+            if (this.element.parentNode !== target) target.appendChild(this.element);
+            this._mounted = true;
+            this._connect(this._externalAvailable);
+            return this;
+        }
+        _ensureScheduler() {
             if (this._scheduler === null) {
                 const view = this.document.defaultView;
                 this._scheduler = new RenderScheduler({ requestFrame: view?.requestAnimationFrame?.bind(view), cancelFrame: view?.cancelAnimationFrame?.bind(view) });
                 this._ownsScheduler = true;
             }
 
-            target.appendChild(this.element);
+        }
+        mountInPlace = () => {
+            this._assertAlive();
+            if (this.parent !== null)
+                throw new Error(`Mount the root; a child is mounted through its parent.`);
+            if (this.element.parentNode === null)
+                throw new Error(`An in-place mount requires an existing DOM parent.`);
+            this._ensureScheduler();
             this._mounted = true;
-            this._connect(true);
+            this._connect(this._externalAvailable);
             return this;
         }
-        unmount = () => {
+        unmount = () => this._detach();
+        _detach({ preserveElement = false } = {}) {
             this._assertAlive();
             this._assertCanLeaveParent();
             this._connect(false);
             if (this.parent !== null) {
+                this._unindexAdoptedAncestors();
                 const siblings = this.parent._children;
                 siblings.splice(siblings.indexOf(this), 1);
                 this.parent = null;
             }
 
             this._mounted = false;
-            if (this._ownsElement) this.element.remove();
-            else {
-                this.element.hidden = this._preservedElementState.hidden;
-                this.element.style.display = this._preservedElementState.display;
-            }
+            if (!preserveElement && this._ownsElement) this.element.remove();
+            else if (!preserveElement) this._restoreElementVisibility();
             return this;
         }
         _assertCanLeaveParent() {
@@ -16710,7 +16835,18 @@
 
         //#region Visibility and demand
 
+        // External HTML boundaries can suspend demand without changing the local
+        // shown condition or writing visibility that they would then observe.
+        setAvailable = available => {
+            this._assertAlive();
+            if (typeof available !== `boolean`) throw new TypeError(`Availability must be boolean.`);
+            this._externalAvailable = available;
+            this._connect(available && (this.parent ? this.parent.isActive : this._mounted));
+            return this;
+        }
+
         _connect(available, immediate = false) {
+            available = available && this._externalAvailable;
             if (this._available === available)
                 return;
 
@@ -16722,16 +16858,29 @@
             }
             else {
                 this._visibilityBinding.deactivate();
-                this._setActive(false);
+                this._setActive(false, false);
             }
         }
-        _setActive = (active) => {
+        _writeVisibility(active) {
+            this._presentedVisibility = active;
+            if (this.element.hidden !== !active) this.element.hidden = !active;
+            const display = active ? this._display : `none`;
+            if (this.element.style.display !== display) this.element.style.display = display;
+        }
+        _restoreElementVisibility() {
+            this.element.hidden = this._preservedElementState.hidden;
+            if (this._preservedElementState.display) this.element.style.display = this._preservedElementState.display;
+            else this.element.style.removeProperty(`display`);
+            if (!this._preservedElementState.hadStyle && !this.element.getAttribute(`style`)) this.element.removeAttribute(`style`);
+        }
+        _setActive = (active, present = true) => {
+            // The initial false value must still hide borrowed HTML. Ancestor or
+            // external suspension does not rewrite each descendant's local style.
+            if (present) this._writeVisibility(active);
             if (this._active === active)
                 return;
 
             this._active = active;
-            this.element.hidden = !active;
-            this.element.style.display = active ? this._display : `none`;
             const errors = [];
             const apply = callback => {
                 try {
@@ -16915,6 +17064,11 @@
                 throw new Error(`Expected an event name and callback.`);
 
             const listener = event => {
+                // A borrowed control can already be visible when adopted during
+                // the write phase. Admit its pending visibility before delivering
+                // the first native event, without flushing its value binding.
+                if (!this._disposed && !this._active && this._available)
+                    this._visibilityBinding.flush();
                 if (this._active && !this._disposed)
                     callback(event, this);
             };
@@ -17015,6 +17169,7 @@
             return this.rect.bottom;
         }
         observeSize = options => this._ownActive(new UIElementSize(this, options));
+        get textFitter() { return this._fitter; }
         fitText = options => {
             this._assertAlive();
             const fitter = new UITextFitter(this, options);
@@ -17138,6 +17293,9 @@
             };
             clean(() => this._connect(false));
             this._disposed = true;
+            const owners = UIElement._elements.get(this.element);
+            owners?.delete(this);
+            if (owners?.size === 0) UIElement._elements.delete(this.element);
             for (const child of this._children.slice()) {
                 clean(child.dispose);
             }
@@ -17158,6 +17316,9 @@
             this._cleanups.clear();
             this._activeResources.clear();
             this._visibilityCallbacks.clear();
+            for (const owner of this._adoptionOwners)
+                if (owner._adoptedElements.get(this.element) === this) owner._adoptedElements.delete(this.element);
+            this._adoptionOwners.clear();
             if (this.parent !== null) {
                 const siblings = this.parent._children;
                 siblings.splice(siblings.indexOf(this), 1);
@@ -17165,12 +17326,10 @@
             }
 
             this._children.length = 0;
+            this._adoptedElements.clear();
             this._mounted = false;
             if (this._ownsElement) this.element.remove();
-            else {
-                this.element.hidden = this._preservedElementState.hidden;
-                this.element.style.display = this._preservedElementState.display;
-            }
+            else this._restoreElementVisibility();
             if (this._ownsScheduler)
                 clean(this._scheduler.dispose);
 
@@ -17189,6 +17348,555 @@
             super(name, { ...options, tag: `div` });
         }
     }
+
+
+    // CSS/lifetime observation is an explicit boundary for externally managed HTML.
+    // RF-owned trees use UIElement's direct ownership propagation instead.
+    function uiExternalVisible(element, cache = new Map(), policy = null) {
+        if (!element?.isConnected) return false;
+        for (let node = element; node; node = node.parentElement) {
+            let state = cache.get(node);
+            if (state === undefined) {
+                const style = node.ownerDocument.defaultView?.getComputedStyle?.(node) ?? node.style;
+                state = {
+                    visible: !style.visibility || style.visibility === `visible`,
+                    displayed: !node.hidden && style.display !== `none` && style.contentVisibility !== `hidden`,
+                    collapsed: node.tagName === `DETAILS` && !node.open,
+                    summary: node.tagName === `DETAILS` && !node.open ? node.querySelector(`:scope > summary`) : null
+                };
+                if (policy?.(node, state) === false) state.displayed = false;
+                cache.set(node, state);
+            }
+            if (!state.displayed || node === element && !state.visible || state.collapsed && !state.summary?.contains(element)) return false;
+        }
+        return true;
+    }
+
+    let UIViewScope = class UIViewScope {
+        static _scopes = new WeakMap();
+        static get(scope) {
+            const owner = this._scopes.get(scope);
+            return owner && !owner.isDisposed ? owner : undefined;
+        }
+        static forScope(scope, options = {}) {
+            if (!(scope instanceof Scope)) throw new TypeError(`View ownership requires a Scope.`);
+            const previous = this._scopes.get(scope);
+            if (previous && !previous.isDisposed) return previous;
+            const owner = new this({ ...options, scope });
+            this._scopes.set(scope, owner);
+            return owner;
+        }
+        constructor({ scope = null, scheduler = null, root = null, visibility = null, policy = null } = {}) {
+            assertUIMutationAllowed();
+            if (root !== null && root.nodeType !== 1) throw new TypeError(`An external view boundary requires an element root.`);
+            if (visibility !== null && typeof visibility !== `function` || policy !== null && typeof policy !== `function`)
+                throw new TypeError(`View visibility and policy must be functions.`);
+            if (scope !== null && !(scope instanceof Scope)) throw new TypeError(`View ownership requires a Scope.`);
+            if (scope?.isDisposed) throw new Error(`Cannot create views in a disposed scope.`);
+            if (scheduler !== null && !(scheduler instanceof RenderScheduler)) throw new TypeError(`Expected a RenderScheduler.`);
+            const window = root?.ownerDocument.defaultView;
+            this.scheduler = scheduler ?? new RenderScheduler({ requestFrame: window?.requestAnimationFrame?.bind(window), cancelFrame: window?.cancelAnimationFrame?.bind(window) });
+            this._ownsScheduler = scheduler === null;
+            this._scope = scope;
+            this._root = root;
+            this._visibility = visibility ?? ((element, cache) => uiExternalVisible(element, cache, policy));
+            this.entries = new Map();
+            this.elements = new WeakSet();
+            this._index = new Map();
+            this._hosted = new WeakMap();
+            this._pending = new Set();
+            this._unconnected = new Set();
+            this._descendantBindings = new Set();
+            this._contentBindingCount = 0;
+            this._matchedElements = new Map();
+            this._viewParents = new WeakMap();
+            this._createdViews = new WeakSet();
+            this._pendingMatches = new Map();
+            this._matchesQueued = false;
+            this._queued = false;
+            this._disposed = false;
+            this._nextId = 0;
+            this._stats = { reconciliations: 0, mutationCandidates: 0, visibilityBatches: 0, matchScans: 0, matchSetups: 0 };
+            this._observer = null;
+            if (root !== null) {
+                const Observer = window?.MutationObserver ?? globalThis.MutationObserver;
+                if (typeof Observer === `function`) {
+                    this._observer = new Observer(this._mutated);
+                    this._observer.observe(root, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: [`class`, `style`, `hidden`, `open`] });
+                }
+                window?.addEventListener(`resize`, this.refresh);
+                root.addEventListener(`toggle`, this._toggled, true);
+            }
+            scope?.add(this);
+        }
+        get isDisposed() { return this._disposed; }
+        get disposed() { return this._disposed; }
+        get diagnostics() { return Object.freeze({ ...this._stats, roots: this.entries.size, matchedElements: this._matchedElements.size }); }
+        resetDiagnostics() { for (const key of Object.keys(this._stats)) this._stats[key] = 0; }
+        _assertAlive() {
+            assertUIMutationAllowed();
+            if (this._disposed) throw new Error(`View scope is disposed.`);
+        }
+        _unindex(entry) {
+            for (const node of entry.ancestors) {
+                const roots = this._index.get(node);
+                roots?.delete(entry);
+                if (roots?.size === 0) this._index.delete(node);
+            }
+            entry.ancestors.length = 0;
+        }
+        _indexEntry(entry) {
+            this._unindex(entry);
+            for (let node = entry.root; node; node = node.parentElement) {
+                let entries = this._index.get(node);
+                if (!entries) this._index.set(node, entries = new Set());
+                entries.add(entry);
+                entry.ancestors.push(node);
+                if (node === this._root) break;
+            }
+        }
+        _queue(entry) {
+            if (this._disposed || !this.entries.has(entry.root)) return;
+            this._pending.add(entry);
+            if (this._queued) return;
+            this._queued = true;
+            Promise.resolve().then(() => { if (!this._disposed) this.reconcile(); });
+        }
+        _toggled = event => {
+            for (const entry of this._index.get(event.target) ?? []) this._queue(entry);
+        };
+        _mutated = records => {
+            const candidates = new Set();
+            const removedMatches = new Set(), addedMatches = new Set();
+            const changedContent = new Map();
+            for (const record of records) {
+                if (record.type === `attributes`) {
+                    // Ordinary managed content writes do not require rediscovering
+                    // lifecycle. A hosted root may still be externally classed.
+                    if (this.elements.has(record.target) && !this.entries.get(record.target)?.observeRoot) continue;
+                    for (const entry of this._index.get(record.target) ?? []) candidates.add(entry);
+                    continue;
+                }
+                if (this._contentBindingCount) {
+                    for (let node = record.target.nodeType === 1 ? record.target : record.target.parentElement; node; node = node.parentElement) {
+                        for (const binding of this._matchedElements.get(node) ?? []) {
+                            if (!binding.onContent) continue;
+                            let elements = changedContent.get(binding);
+                            if (!elements) changedContent.set(binding, elements = new Set());
+                            elements.add(node);
+                        }
+                        if (node === this._root) break;
+                    }
+                }
+                if (record.type === `characterData`) continue;
+                const removed = [...record.removedNodes].filter(node => node.nodeType === 1);
+                const added = [...record.addedNodes].filter(node => node.nodeType === 1);
+                for (const node of removed) removedMatches.add(node);
+                for (const node of added) addedMatches.add(node);
+                for (const node of [...removed, ...added])
+                    for (const entry of this._index.get(node) ?? []) candidates.add(entry);
+                if (this._unconnected.size && added.length) {
+                    // A detached host may have acquired a new detached wrapper
+                    // before insertion. Visit that added subtree only while there
+                    // are retained hosts awaiting their first connection.
+                    const discover = node => {
+                        const entry = this.entries.get(node);
+                        if (entry && !entry.connected) candidates.add(entry);
+                        for (const child of node.children ?? []) discover(child);
+                    };
+                    for (const node of added) discover(node);
+                }
+                if (removed.length) {
+                    // Walk the mutation's ancestors, not every registered root.
+                    for (let node = record.target; node; node = node.parentElement) {
+                        const entry = this.entries.get(node);
+                        if (entry) {
+                            candidates.add(entry);
+                            for (const removedNode of removed) entry.removed.add(removedNode);
+                        }
+                        if (node === this._root) break;
+                    }
+                }
+            }
+            this._stats.mutationCandidates += candidates.size;
+            for (const entry of candidates) this._queue(entry);
+            if (this._descendantBindings.size) {
+                const errors = [];
+                for (const node of removedMatches) this._releaseMatches(node, errors);
+                for (const node of addedMatches) {
+                    if (!this._root.contains(node)) continue;
+                    // Nested added records share the outer subtree's one scan.
+                    let covered = false;
+                    for (let parent = node.parentElement; parent && parent !== this._root; parent = parent.parentElement)
+                        if (addedMatches.has(parent)) { covered = true; break; }
+                    if (covered) continue;
+                    for (const binding of this._descendantBindings)
+                        try { this._discoverMatches(binding, node, true); } catch (error) { errors.push(error); }
+                }
+                for (const [binding, elements] of changedContent)
+                    for (const element of elements)
+                        if (!binding.isDisposed && binding.items.has(element) && this._root.contains(element))
+                            try { binding.onContent(element); } catch (error) { errors.push(error); }
+                throwActionErrors(errors, `External descendant binding failed.`);
+            }
+        };
+        _discoverMatches(binding, node, includeSelf) {
+            if (binding.isDisposed) return;
+            this._stats.matchScans++;
+            const matches = [...(includeSelf && node.matches(binding.selector) ? [node] : []), ...node.querySelectorAll(binding.selector)];
+            const errors = [];
+            for (const element of matches) {
+                if (binding.isDisposed || this._disposed) break;
+                try { this._bindMatch(binding, element); } catch (error) { errors.push(error); }
+            }
+            throwActionErrors(errors, `External descendant setup failed.`);
+        }
+        _bindMatch(binding, element) {
+            if (binding.items.has(element) || !this._root.contains(element)) return;
+            binding.items.set(element, null);
+            let bindings = this._matchedElements.get(element);
+            if (!bindings) this._matchedElements.set(element, bindings = new Set());
+            bindings.add(binding);
+            try {
+                this._stats.matchSetups++;
+                const item = binding.factory(element, UIElement.get(element));
+                if (item !== undefined && item !== null && typeof item !== `function` && typeof item.dispose !== `function`)
+                    throw new TypeError(`A descendant binding must return a cleanup function or disposable object.`);
+                const cleanup = typeof item === `function` ? item : item ? () => item.dispose() : null;
+                if (binding.isDisposed) {cleanup?.();return;}
+                const component = UIElement.get(element);
+                const replaced = () => {
+                    if (!binding.items.has(element)) return;
+                    try { this._forgetMatch(binding, element); }
+                    finally { this._queueMatch(binding, element); }
+                };
+                component?.own(replaced);
+                binding.items.set(element, () => {
+                    component?._cleanups.delete(replaced);
+                    cleanup?.();
+                });
+                binding.pending.add(element);
+            }
+            catch (error) { this._forgetMatch(binding, element); throw error; }
+        }
+        _queueMatch(binding, element) {
+            if (this._disposed || binding.isDisposed) return;
+            let elements = this._pendingMatches.get(binding);
+            if (!elements) this._pendingMatches.set(binding, elements = new Set());
+            elements.add(element);
+            if (this._matchesQueued) return;
+            this._matchesQueued = true;
+            Promise.resolve().then(() => this._rebindMatches());
+        }
+        _rebindMatches() {
+            this._matchesQueued = false;
+            const pending = [...this._pendingMatches];
+            this._pendingMatches.clear();
+            if (this._disposed) return;
+            const errors = [];
+            for (const [binding, elements] of pending) {
+                if (binding.isDisposed) continue;
+                for (const element of elements)
+                    if (this._root.contains(element) && element.matches(binding.selector))
+                        try { this._bindMatch(binding, element); } catch (error) { errors.push(error); }
+            }
+            throwActionErrors(errors, `External descendant rebinding failed.`);
+        }
+        _forgetMatch(binding, element) {
+            const cleanup = binding.items.get(element);
+            binding.items.delete(element);
+            binding.pending.delete(element);
+            const bindings = this._matchedElements.get(element);
+            bindings?.delete(binding);
+            if (bindings?.size === 0) this._matchedElements.delete(element);
+            cleanup?.();
+        }
+        _releaseMatches(node, errors) {
+            if (this._root.contains(node)) return; // Same-task moves keep their bindings.
+            for (const binding of [...(this._matchedElements.get(node) ?? [])])
+                try { this._forgetMatch(binding, node); } catch (error) { errors.push(error); }
+            for (const child of node.children ?? []) this._releaseMatches(child, errors);
+        }
+        _flushViewVisibility(view, visited) {
+            if (!view || view.isDisposed || visited.has(view)) return;
+            visited.add(view);
+            const owner = this._viewParents.get(view)?.parent;
+            this._flushViewVisibility(view.parent ?? owner, visited);
+            // Non-list decorations own an independent root. Their parent's direct
+            // visibility callback queues its external gate before this delivery.
+            if (owner) this.reconcile();
+            view._visibilityBinding.flush();
+        }
+        bindDescendants(selector, factory, {onContent = null} = {}) {
+            this._assertAlive();
+            if (this._root === null) throw new Error(`External descendant binding requires an explicit root boundary.`);
+            if (typeof selector !== `string` || !selector.trim() || typeof factory !== `function` || onContent !== null && typeof onContent !== `function`)
+                throw new TypeError(`External descendant binding requires a selector and factory.`);
+            const owner = this;
+            const binding = {
+                selector, factory, onContent, items: new Map(), pending: new Set(), isDisposed: false,
+                get size() { return this.items.size; },
+                flush: () => {
+                    assertUIMutationAllowed();
+                    if (binding.isDisposed) return;
+                    const records = owner._observer?.takeRecords() ?? [];
+                    if (records.length) owner._mutated(records);
+                    owner._rebindMatches();
+                    owner.reconcile();
+                    const pending = [...binding.pending], visited = new Set();
+                    binding.pending.clear();
+                    for (const element of pending) owner._flushViewVisibility(UIElement.get(element), visited);
+                },
+                dispose: () => {
+                    assertUIMutationAllowed();
+                    if (binding.isDisposed) return;
+                    binding.isDisposed = true;
+                    owner._descendantBindings.delete(binding);
+                    owner._pendingMatches.delete(binding);
+                    if (binding.onContent) owner._contentBindingCount--;
+                    const errors = [];
+                    for (const element of [...binding.items.keys()])
+                        try { owner._forgetMatch(binding, element); } catch (error) { errors.push(error); }
+                    throwActionErrors(errors, `External descendant disposal failed.`);
+                }
+            };
+            this._descendantBindings.add(binding);
+            if (onContent) this._contentBindingCount++;
+            try { this._discoverMatches(binding, this._root, false); }
+            catch (error) {
+                const errors = [error];
+                try { binding.dispose(); } catch (cleanupError) { errors.push(cleanupError); }
+                throwActionErrors(errors, `External descendant registration failed.`);
+            }
+            return binding;
+        }
+        register(root, views, { removeRoot = false, append = false, observeRoot = false } = {}) {
+            this._assertAlive();
+            if (!root || root.nodeType !== 1 || !Array.isArray(views) || views.some(view => !(view instanceof UIElement) || view.isDisposed))
+                throw new TypeError(`Register live UI elements with their external host.`);
+            if (views.some(view => view.document !== root.ownerDocument)) throw new Error(`Registered views must use their host document.`);
+            if (this._root !== null && root.ownerDocument !== this._root.ownerDocument) throw new Error(`A view must use its boundary document.`);
+            const previous = this.entries.get(root);
+            if (previous && !append) this.dispose(root, { preserveRoot: true, preserveViews: new Set(views) });
+            const entry = append && previous ? previous : { root, views: [], removeRoot: false, observeRoot: false, connected: root.isConnected, visible: null, ancestors: [], removed: new Set() };
+            entry.views = [...new Set([...entry.views, ...views])];
+            entry.removeRoot ||= removeRoot;
+            entry.observeRoot ||= observeRoot;
+            this.entries.set(root, entry);
+            if (!entry.connected) this._unconnected.add(entry);
+            for (const view of views) {
+                this.elements.add(view.element);
+                // Defer initial demand until the external boundary is reconciled.
+                if (entry.visible === null) view.setAvailable(false);
+            }
+            this._indexEntry(entry);
+            this._queue(entry);
+            return entry;
+        }
+        release(root, view) {
+            const entry = this.entries.get(root);
+            if (!entry) return;
+            entry.views = entry.views.filter(item => item !== view);
+            if (!entry.views.some(item => item.element === view.element)) this.elements.delete(view.element);
+            if (!entry.views.length) {
+                this.entries.delete(root);
+                this._pending.delete(entry);
+                this._unconnected.delete(entry);
+                this._unindex(entry);
+            }
+        }
+        refresh = () => {
+            if (this._disposed) return;
+            for (const entry of this.entries.values()) this._queue(entry);
+        };
+        reconcile() {
+            if (this._disposed) return;
+            this._queued = false;
+            const entries = [...this._pending];
+            this._pending.clear();
+            if (!entries.length) return;
+            this._stats.visibilityBatches++;
+            const cache = new Map(), errors = [];
+            for (const entry of entries) {
+                if (this.entries.get(entry.root) !== entry) continue;
+                this._stats.reconciliations++;
+                try {
+                    if (!entry.root.isConnected && entry.connected || entry.views.some(view => !entry.root.contains(view.element))) {
+                        this.dispose(entry.root);
+                        continue;
+                    }
+                    entry.connected ||= entry.root.isConnected;
+                    if (entry.connected) this._unconnected.delete(entry);
+                    this._indexEntry(entry);
+                    for (const view of entry.views) {
+                        if (this._createdViews.has(view)) this._attachViewParent(view);
+                        for (const removed of entry.removed) this._pruneRemoved(view, removed);
+                        if (!view.isMounted && view.parent === null && view.element.parentNode) view.mountInPlace();
+                    }
+                    entry.removed.clear();
+                    if (entry.views.every(view => view.parent !== null && !view.parent.isActive)) {
+                        // Logical ownership already suspends these views. Do not
+                        // turn the parent's RF-owned hidden style into a second
+                        // external gate that would require observation to reopen.
+                        entry.visible = false;
+                        for (const view of entry.views) view.setAvailable(true);
+                        continue;
+                    }
+                    // A local false bindShown remains demanded so it can reopen.
+                    // External ancestors still suspend that visibility binding.
+                    const ownsRootVisibility = entry.views.some(view => view.element === entry.root && view._presentedVisibility === false);
+                    const target = ownsRootVisibility ? entry.root.parentElement : entry.root;
+                    const visible = !!target && this._visibility(target, cache);
+                    entry.visible = visible;
+                    for (const view of entry.views) if (!view.isDisposed)
+                        view.setAvailable(visible && (this._viewParents.get(view)?.parent.isActive ?? true));
+                }
+                catch (error) { errors.push(error); }
+            }
+            throwActionErrors(errors, `External view reconciliation failed.`);
+        }
+        _pruneRemoved(view, removed) {
+            if (view.element.contains(removed)) return; // A same-task DOM move retains ownership.
+            const visit = node => {
+                const adopted = view._adoptedElements.get(node);
+                if (adopted && !adopted.isDisposed && !view.element.contains(node)) {
+                    const entry = this.entries.get(node);
+                    if (entry?.views.includes(adopted) && this._root?.contains(node)) {
+                        this._attachViewParent(adopted);
+                        this._queue(entry);
+                    }
+                    else adopted.dispose();
+                }
+                else for (const child of node.children ?? []) visit(child);
+            };
+            visit(removed);
+        }
+        _linkViewParent(view, parent) {
+            const offVisibility = parent.onVisibility(active => {
+                if (view.isDisposed) return;
+                if (!active) view.setAvailable(false);
+                const entry = this.entries.get(view.element);
+                if (entry) this._queue(entry);
+            });
+            parent.own(view.dispose);
+            const unlink = () => {
+                offVisibility();
+                parent._cleanups.delete(view.dispose);
+                this._viewParents.delete(view);
+                view._cleanups.delete(unlink);
+            };
+            this._viewParents.set(view, {parent, unlink});
+            view.own(unlink);
+        }
+        _attachViewParent(view) {
+            let parent = null;
+            for (let node = view.element.parentElement; node; node = node.parentElement) {
+                parent = UIElement.get(node) ?? null;
+                if (parent) break;
+            }
+            if (parent?.scheduler !== this.scheduler) parent = null;
+            const link = this._viewParents.get(view);
+            if ((view.parent ?? link?.parent ?? null) === parent) return;
+            link?.unlink();
+            if (view.parent !== null) view._detach({preserveElement:true});
+            if (parent !== null) {
+                if (parent._listController !== null || parent.adopt(view) !== view) this._linkViewParent(view, parent);
+            }
+        }
+        create(host, { name = `View`, ownsElement = false } = {}) {
+            this._assertAlive();
+            if (!host || host.nodeType !== 1) throw new TypeError(`A view requires an element host.`);
+            if (typeof name !== `string` || name.trim() === ``) throw new TypeError(`A view requires a nonempty name.`);
+            let hosted = this._hosted.get(host);
+            if (!hosted) this._hosted.set(host, hosted = new Map());
+            const previous = hosted.get(name);
+            if (previous && !previous.disposed) return previous;
+            const prefix = `${name.replace(/\s/g, `_`)}.${++this._nextId}`;
+            const root = new UIElement(prefix, { element: host, ownsElement, scheduler: this.scheduler });
+            this._createdViews.add(root);
+            const variables = new Map(), documents = new Map();
+            const view = {
+                host, root,
+                get disposed() { return root.isDisposed; },
+                adopt: (element, key = `Element`) => {
+                    if (typeof element === `string`) element = host.querySelector(element);
+                    if (!element || element.nodeType !== 1 || !host.contains(element)) throw new TypeError(`An adopted element must belong to the view.`);
+                    return root.adopt(element, { name: `${prefix}.${key}` });
+                },
+                text: (element, source) => { const child = view.adopt(element, `Text`); child.bindText(source); return child; },
+                markup: (element, source) => { const child = view.adopt(element, `Markup`); child.bindMarkup(source); return child; },
+                variable: (key, value, type) => {
+                    root._assertAlive();
+                    if (variables.has(key)) return variables.get(key);
+                    const inferred = typeof value === `string` ? VariableType.STRING : typeof value === `boolean` ? VariableType.BOOLEAN : typeof value === `number` ? VariableType.NUMBER : Array.isArray(value) ? VariableType.ARRAY : VariableType.RECORD;
+                    const variable = new Variable(`${prefix}.${key}`, value, { type: type ?? inferred });
+                    variables.set(key, variable);
+                    return variable;
+                },
+                document: (key, value) => {
+                    root._assertAlive();
+                    if (!documents.has(key)) documents.set(key, root.own(new ReactiveDocument(`${prefix}.${key}`, value)));
+                    return documents.get(key);
+                },
+                state: (key, value) => view.document(key, value).value,
+                own: root.own,
+                dispose: root.dispose
+            };
+            hosted.set(name, view);
+            root.own(() => {
+                hosted.delete(name);
+                this.release(host, root);
+                variables.clear(); documents.clear();
+            });
+            // Use the actual RF ancestor, including an ordinary keyed row that is
+            // not itself a registered external root. List decorations own their
+            // lifecycle through existing resource/visibility hooks, not row slots.
+            this._attachViewParent(root);
+            for (const entry of [...(this._index.get(host) ?? [])])
+                for (const child of [...entry.views])
+                    if (child.element !== host && child.parent === null && !this._viewParents.has(child) && host.contains(child.element)) this._attachViewParent(child);
+            this.register(host, [root], { append: true, observeRoot: true });
+            return view;
+        }
+        disposeWithin(host) {
+            this._assertAlive();
+            for (const entry of [...(this._index.get(host) ?? [])]) this.dispose(entry.root);
+        }
+        dispose = (root, { preserveRoot = false, preserveViews = null } = {}) => {
+            assertUIMutationAllowed();
+            if (root !== undefined) {
+                const entry = this.entries.get(root);
+                if (!entry) return;
+                this.entries.delete(root);
+                this._pending.delete(entry);
+                this._unconnected.delete(entry);
+                this._unindex(entry);
+                const errors = [];
+                for (const view of entry.views) {
+                    this.elements.delete(view.element);
+                    if (!preserveViews?.has(view)) try { view.dispose(); } catch (error) { errors.push(error); }
+                }
+                if (entry.removeRoot && !preserveRoot) root.remove();
+                throwActionErrors(errors, `External view disposal failed.`);
+                return;
+            }
+            if (this._disposed) return;
+            this._disposed = true;
+            if (this._scope && UIViewScope._scopes.get(this._scope) === this) UIViewScope._scopes.delete(this._scope);
+            this._scope?.remove(this);
+            this._observer?.disconnect();
+            this._root?.ownerDocument.defaultView?.removeEventListener(`resize`, this.refresh);
+            this._root?.removeEventListener(`toggle`, this._toggled, true);
+            this._pending.clear();
+            this._unconnected.clear();
+            this._pendingMatches.clear();
+            const errors = [];
+            for (const binding of [...this._descendantBindings]) try { binding.dispose(); } catch (error) { errors.push(error); }
+            for (const host of [...this.entries.keys()]) try { this.dispose(host); } catch (error) { errors.push(error); }
+            if (this._ownsScheduler) try { this.scheduler.dispose(); } catch (error) { errors.push(error); }
+            throwActionErrors(errors, `View scope disposal failed.`);
+        };
+    };
 
 
     let UIChildList = class UIChildList {
@@ -17547,12 +18255,16 @@
                 update = null, estimatedHeight = 32, variableHeight = false, overscan = estimatedHeight * 3,
                 resetKey = view === null ? () => 0 : () => view.revision,
                 indexOfKey = view !== null && options.key === undefined ? view.indexOfKey : null,
-                followBottom = false, followOnReachBottom = followBottom } = options;
+                followBottom = false, followOnReachBottom = followBottom,
+                viewport = owner.element, rowLayout = `absolute`, columns = 1 } = options;
             if (!(owner instanceof UIElement) || owner.children.length !== 0)
                 throw new Error(`Virtual lists require an empty UIElement host.`);
 
             if (typeof create !== `function` || typeof key !== `function` || update !== null && typeof update !== `function` ||
-                typeof resetKey !== `function` || indexOfKey !== null && typeof indexOfKey !== `function` || typeof followBottom !== `boolean` || typeof followOnReachBottom !== `boolean` || !Number.isFinite(overscan) || overscan < 0)
+                typeof resetKey !== `function` || indexOfKey !== null && typeof indexOfKey !== `function` || typeof followBottom !== `boolean` || typeof followOnReachBottom !== `boolean` || !Number.isFinite(overscan) || overscan < 0 ||
+                ![`absolute`,`table`].includes(rowLayout) || !Number.isSafeInteger(columns) || columns < 1 ||
+                viewport?.nodeType !== 1 || viewport.ownerDocument !== owner.document ||
+                rowLayout === `table` && (owner.element.tagName !== `TBODY` || viewport === owner.element))
                 throw new TypeError(`Invalid virtual list options.`);
 
             //Indexed sources avoid materializing an iterator or copying a huge list.
@@ -17562,6 +18274,17 @@
                 throw new TypeError(`Virtual lists require an indexed source.`);
 
             this.owner = owner;
+            this.viewport = viewport;
+            this._rowLayout = rowLayout;
+            this._columns = columns;
+            this._contentOffset = 0;
+            this._viewportInset = 0;
+            this._hasViewportMetrics = viewport === owner.element;
+            this._gapKeys = new Map();
+            this._spacers = new WeakMap();
+            this._nextGap = 0;
+            this._flowScrollTop = null;
+            this._flowLastKey = null;
             this.layout = new VirtualListLayout(0, { estimatedHeight, variableHeight });
             this._count = count;
             this._itemAt = itemAt;
@@ -17586,7 +18309,7 @@
             this._window = new Variable(`${owner.safeName}VirtualWindow`, Object.freeze({ start: 0, end: 0, revision: 0 }), { type: VariableType.RECORD });
             this._revision = 0;
             this._countBinding = owner.bind(`VirtualCount`, () => ({ count: count(), reset: resetKey() }), value => {
-                const currentTop = this.owner.element.scrollTop || 0;
+                const currentTop = this._scrollTop();
                 // A selection/focus reconciliation may run before this layout
                 // binding and already hold the new item indices. Retain the
                 // previously measured key while the reader has not scrolled.
@@ -17624,7 +18347,7 @@
                 if (changed || reset || anchor !== null && index !== anchor.index)
                     this._revision++;
 
-                this.content.setStyle({ height: UIStyle.px(this.layout.totalHeight) });
+                this._updateExtent();
                 if (this._applyNavigation()) {
                     // The requested row, rather than an estimated neighbour,
                     // owns the viewport until its first real measurement.
@@ -17639,9 +18362,15 @@
                 this._publishWindow();
                 this.refresh();
             }, { type: VariableType.RECORD, equals: (a, b) => a.count === b.count && Object.is(a.reset, b.reset) });
-            owner.setStyle({ overflowY: `auto`, overflowX: `hidden`, overflowAnchor: `none`, display: `block`, minHeight: `0` });
-            this.content = owner.addPanel(`${owner.safeName}VirtualContent`);
-            this.content.setStyle({ position: `relative`, width: `100%`, height: `0px` });
+            if (rowLayout === `table`) {
+                this.content = owner;
+                viewport.style.overflowAnchor = `none`;
+            }
+            else {
+                owner.setStyle({ overflowY: `auto`, overflowX: `hidden`, overflowAnchor: `none`, display: `block`, minHeight: `0` });
+                this.content = owner.addPanel(`${owner.safeName}VirtualContent`);
+                this.content.setStyle({ position: `relative`, width: `100%`, height: `0px` });
+            }
             this._children = this.content.bindChildren(() => {
                 const range = this._window.value;
                 const end = Math.min(range.end, this.layout.count, count());
@@ -17665,11 +18394,20 @@
                 }
                 rows.sort((a,b)=>a.index-b.index);
 
-                return rows;
+                return rowLayout === `table` ? this._withTableGaps(rows) : rows;
             }, entry => {
+                if (entry.spacer) {
+                    const spacer = new UIElement(`${owner.safeName}Gap${++this._nextGap}`, {document:owner.document,tag:`tr`});
+                    spacer.element.setAttribute(`aria-hidden`, `true`);
+                    const cell = spacer.add(new UIElement(`${spacer.name}Cell`, {document:owner.document,tag:`td`}));
+                    cell.element.colSpan = columns;
+                    cell.setStyle({padding:`0`,border:`0`,height:UIStyle.px(entry.top)});
+                    this._spacers.set(spacer, cell);
+                    return spacer;
+                }
                 const child = create(entry.item, entry.index);
-                if (!(child instanceof UIElement))
-                    throw new TypeError(`Virtual row factories must return UIElements.`);
+                if (!(child instanceof UIElement) || rowLayout === `table` && child.element.tagName !== `TR`)
+                    throw new TypeError(`Virtual row factories must return UIElements, with TR elements for table rows.`);
 
                 child.own(() => {
                     this._observer?.unobserve(child.element);
@@ -17683,8 +18421,14 @@
                     return Object.is(entry.item, other.item) && Object.is(entry.key, other.key) && entry.index === other.index && entry.top === other.top;
                 }),
                 update: (child, entry) => {
-                    child.setStyle({ position: `absolute`, top: UIStyle.px(entry.top), left: `0`, width: `100%`, boxSizing: `border-box`,
-                        height: variableHeight ? `auto` : UIStyle.px(estimatedHeight), margin: `0` });
+                    if (entry.spacer) {
+                        this._spacers.get(child).setStyle({height:UIStyle.px(entry.top)});
+                        this._finishTableRow(child, entry);
+                        return;
+                    }
+                    if (rowLayout === `absolute`)
+                        child.setStyle({ position: `absolute`, top: UIStyle.px(entry.top), left: `0`, width: `100%`, boxSizing: `border-box`,
+                            height: variableHeight ? `auto` : UIStyle.px(estimatedHeight), margin: `0` });
                     this._rows.set(child, entry);
                     if (variableHeight)
                         this._observer?.observe(child.element);
@@ -17692,8 +18436,57 @@
                     update?.(child, entry.item, entry.index);
                     if (variableHeight)
                         this.refresh();
+                    if (rowLayout === `table`) this._finishTableRow(child, entry);
                 }
             });
+        }
+        _withTableGaps(rows) {
+            const entries = [], keys = new Map();
+            this._flowScrollTop = this._scrollTop();
+            let start = 0;
+            const gap = end => {
+                if (end <= start) return;
+                // Reuse gap slots across windows. Removing a large old spacer
+                // before inserting its replacement can clamp native scrollTop.
+                const slot = keys.size, key = this._gapKeys.get(slot) ?? Symbol(`Virtual gap`);
+                keys.set(slot, key);
+                entries.push({spacer:true,key,index:start,top:this.layout.offsetAt(end)-this.layout.offsetAt(start)});
+            };
+            for (const row of rows) {gap(row.index);entries.push(row);start=row.index+1;}
+            gap(this.layout.count);
+            this._gapKeys = keys;
+            this._flowLastKey = entries.at(-1)?.key ?? null;
+            if (!entries.length) this._flowScrollTop = null;
+            return entries;
+        }
+        _finishTableRow(child, entry) {
+            // Native table flow must have its row/cell boxes before restoring the
+            // scroll position. Content still uses its normal deferred bindings.
+            const visible = element => {
+                element._visibilityBinding.flush();
+                for (const child of element._children) visible(child);
+            };
+            visible(child);
+            if (entry.key === this._flowLastKey && this._flowScrollTop !== null) {
+                this._setScrollTop(this._flowScrollTop);
+                this._flowScrollTop = null;
+                if (this._navigation) this._navigation.scrollTop = this._scrollTop();
+            }
+        }
+        _updateExtent() {
+            if (this._rowLayout === `absolute`) this.content?.setStyle({height:UIStyle.px(this.layout.totalHeight)});
+        }
+        _scrollTop() { return (this.viewport.scrollTop || 0) + this._viewportInset - this._contentOffset; }
+        _viewportHeight() { return Math.max(0, (this.viewport.clientHeight || 0) - this._viewportInset); }
+        _viewportMetrics() {
+            if (this.viewport === this.owner.element) return {offset:0,inset:0};
+            const viewport = this.viewport.getBoundingClientRect(), content = this.owner.element.getBoundingClientRect();
+            const head = this._rowLayout === `table` ? this.owner.element.closest(`table`)?.tHead : null;
+            const header = head?.getBoundingClientRect();
+            const style = head && this.owner.document.defaultView?.getComputedStyle(head);
+            const inset = style?.position === `sticky` ? header.height + Math.max(0, parseFloat(style.top) || 0) : 0;
+            const top = this.owner.element.getClientRects().length ? content.top : header?.bottom ?? content.top;
+            return {offset:top-viewport.top+(this.viewport.scrollTop || 0)-(this.viewport.clientTop || 0),inset};
         }
         get renderedCount() { return this._rows.size; }
         get visibleRange() {
@@ -17705,14 +18498,16 @@
                 return;
 
             this._active = true;
-            this.owner.element.addEventListener(`scroll`, this._onScroll, { passive: true });
+            this.viewport.addEventListener(`scroll`, this._onScroll, { passive: true });
             this.owner.element.addEventListener(`focusin`, this._focusChanged);
             this.owner.element.addEventListener(`focusout`, this._focusChanged);
             this.owner.document.addEventListener(`selectionchange`, this._selectionChanged);
             const view = this.owner.document.defaultView;
             if (typeof view?.ResizeObserver === `function`) {
                 this._observer = new view.ResizeObserver(this.refresh);
-                this._observer.observe(this.owner.element);
+                this._observer.observe(this.viewport);
+                if (this._rowLayout === `table` && this.owner.element.parentElement)
+                    this._observer.observe(this.owner.element.parentElement);
                 if (this.layout.variableHeight) {
                     for (const child of this._rows.keys()) {
                         this._observer.observe(child.element);
@@ -17772,12 +18567,12 @@
             this.refresh();
         }
         _scrollLimit() {
-            return Math.max(0, this.layout.totalHeight - (this.owner.element.clientHeight || 0));
+            return Math.max(0, this.layout.totalHeight + this._contentOffset - (this.viewport.clientHeight || 0)) + this._viewportInset - this._contentOffset;
         }
         _setScrollTop(value) {
-            const target = Math.min(this._scrollLimit(), Math.max(0, value));
-            this.owner.element.scrollTop = target;
-            this._expectedScrollTop = this.owner.element.scrollTop;
+            const target = Math.min(this._scrollLimit(), Math.max(this._viewportInset-this._contentOffset, value));
+            this.viewport.scrollTop = target + this._contentOffset - this._viewportInset;
+            this._expectedScrollTop = this._scrollTop();
         }
         _scrollToBottom() { this._setScrollTop(this._scrollLimit()); }
         _navigationIndex() {
@@ -17795,7 +18590,7 @@
             return index;
         }
         _alignedTop(index, align) {
-            const viewport = this.owner.element.clientHeight || 0;
+            const viewport = this._viewportHeight();
             const height = this.layout.heightAt(index);
             const offset = align === `center` ? (viewport - height) / 2 : align === `end` ? viewport - height : 0;
             return this.layout.offsetAt(index) - offset;
@@ -17806,7 +18601,7 @@
                 return false;
 
             this._setScrollTop(this._alignedTop(index, this._navigation.align));
-            this._navigation.scrollTop = this.owner.element.scrollTop || 0;
+            this._navigation.scrollTop = this._scrollTop();
             return true;
         }
         _anchorIndex(top) {
@@ -17822,7 +18617,7 @@
             if (!this.layout.count)
                 return null;
 
-            const top = this.owner.element.scrollTop || 0;
+            const top = this._scrollTop();
             const index = this._anchorIndex(top);
             for (const entry of this._rows.values()) {
                 if (entry.index === index) {
@@ -17835,7 +18630,7 @@
             return this._anchor?.index === index ? this._anchor : null;
         }
         _onScroll = () => {
-            const top = this.owner.element.scrollTop || 0;
+            const top = this._scrollTop();
             if (this._measurement !== null && this._measurement.scrollTop !== top)
                 this._discardMeasurement();
             if (this._expectedScrollTop !== null && Math.abs(top - this._expectedScrollTop) < 1) {
@@ -17879,7 +18674,7 @@
 
             // A user can move the viewport before the browser delivers its scroll
             // event. Do not let a pending navigation reclaim that newer position.
-            if (this._navigation !== null && Math.abs((this.owner.element.scrollTop || 0) - this._navigation.scrollTop) >= 1)
+            if (this._navigation !== null && Math.abs(this._scrollTop() - this._navigation.scrollTop) >= 1)
                 this._navigation = null;
 
             const measurements = [];
@@ -17899,8 +18694,9 @@
             }
 
             const retryAfterWrites = awaitingInitialRender && this.owner.scheduler.hasPendingWork;
-            this._measurement = { scrollTop: this.owner.element.scrollTop || 0, viewport: this.owner.element.clientHeight || 0,
-                width:this.owner.element.clientWidth || 0, measurements };
+            const metrics = this._viewportMetrics(), rawScrollTop = this.viewport.scrollTop || 0;
+            this._measurement = { rawScrollTop, scrollTop:this._hasViewportMetrics ? this._scrollTop() : rawScrollTop+metrics.inset-metrics.offset,
+                viewport:Math.max(0,(this.viewport.clientHeight || 0)-metrics.inset), width:this.viewport.clientWidth || 0, metrics, measurements };
             this.owner.scheduler.write(this._commitMeasurement);
             if (retryAfterWrites)
                 this.owner.scheduler.afterFlush(this.refresh);
@@ -17909,16 +18705,18 @@
             if (!this._active || this._measurement === null)
                 return;
 
-            const { scrollTop, viewport, width, measurements } = this._measurement;
+            const { scrollTop, rawScrollTop, viewport, width, metrics, measurements } = this._measurement;
             this._measurement = null;
             // A browser scroll event may arrive after this write phase. Never let
             // the earlier measurement restore a viewport the reader already left.
-            if (this.owner.element.scrollTop !== scrollTop) {
+            if (this.viewport.scrollTop !== rawScrollTop) {
                 this._onScroll();
                 return;
             }
             const anchor = this.layout.count ? this._anchorIndex(scrollTop) : 0;
             const within = scrollTop - this.layout.offsetAt(anchor);
+            const originChanged = metrics.offset !== this._contentOffset || metrics.inset !== this._viewportInset;
+            this._contentOffset = metrics.offset; this._viewportInset = metrics.inset; this._hasViewportMetrics = true;
             const navigationIndex = this._navigationIndex();
             let navigationMeasured = false;
             let changed = false;
@@ -17938,7 +18736,7 @@
 
             if (changed) {
                 this._revision++;
-                this.content.setStyle({ height: UIStyle.px(this.layout.totalHeight) });
+                this._updateExtent();
             }
 
             if (this._applyNavigation()) {
@@ -17950,18 +18748,18 @@
             }
             else if (this._followingBottom)
                 this._scrollToBottom();
-            else if (changed)
+            else if (changed || originChanged)
                 this._setScrollTop(this.layout.offsetAt(anchor) + within);
 
-            this._publishWindow(this.owner.element.scrollTop || 0, viewport);
+            this._publishWindow(this._scrollTop(), viewport);
             this._captureAnchor();
         };
-        _publishWindow(scrollTop = this.owner.element.scrollTop || 0, viewport = this.owner.element.clientHeight || 0) {
+        _publishWindow(scrollTop = this._scrollTop(), viewport = this._viewportHeight()) {
             if (this._disposed)
                 return;
 
-            this.content?.setStyle({ height: UIStyle.px(this.layout.totalHeight) });
-            const range = this.layout.range(scrollTop, viewport, this._overscan);
+            this._updateExtent();
+            const range = this.layout.range(Math.max(0,scrollTop), Math.max(0,viewport+Math.min(0,scrollTop)), this._overscan);
             const previous = this._window.value;
             if (previous.start !== range.start || previous.end !== range.end || previous.revision !== this._revision)
                 this._window.value = Object.freeze({ start: range.start, end: range.end, revision: this._revision });
@@ -17977,7 +18775,7 @@
             this._followingBottom = false;
             this._setScrollTop(top);
             this._navigation = this.layout.variableHeight ? { key: this._key(this._itemAt(index), index), index, align,
-                scrollTop: this.owner.element.scrollTop || 0 } : null;
+                scrollTop: this._scrollTop() } : null;
             this._publishWindow();
             this.refresh();
         }
@@ -17996,7 +18794,7 @@
 
             this._active = false;
             this._navigation = null;
-            this.owner.element.removeEventListener(`scroll`, this._onScroll);
+            this.viewport.removeEventListener(`scroll`, this._onScroll);
             this.owner.element.removeEventListener(`focusin`, this._focusChanged);
             this.owner.element.removeEventListener(`focusout`, this._focusChanged);
             this.owner.document.removeEventListener(`selectionchange`, this._selectionChanged);
@@ -18021,9 +18819,10 @@
 
             this._countBinding.dispose();
             this._children.dispose();
-            this.content.dispose();
+            if (this.content !== this.owner) this.content.dispose();
             this._rows.clear();
             this._keyHeights.clear();
+            this._gapKeys.clear();
         };
     };
 
@@ -18266,137 +19065,210 @@
         }
     }
 
-    let UITextFitter = class UITextFitter {
-        constructor(owner, { min = 10, max = 40, steps = 10 } = {}) {
-            if (![min, max].every(value => typeof value === `number` && Number.isFinite(value)) || min <= 0 || max < min)
-                throw new Error(`Text fitting requires positive min <= max font sizes.`);
+    // A document uses one observer and one font/viewport listener set, regardless
+    // of how many bounded labels are mounted. All fit work still goes through each
+    // owner's existing scheduler: reads are grouped before font-size writes.
+    const uiTextFitPools = new WeakMap();
+    function uiTextFitPool(document) {
+        let pool = uiTextFitPools.get(document);
+        if (pool) return pool;
+        const members = new Set(), elements = new Map(), window = document.defaultView;
+        const changed = () => { for (const fitter of members) fitter.refresh({ force: true }); };
+        pool = {
+            observer: null, range: null,
+            add(fitter) {
+                if (!members.size) {
+                    const Observer = window?.ResizeObserver;
+                    if (Observer) this.observer = new Observer(entries => {
+                        for (const { target } of entries)
+                            for (const item of elements.get(target) ?? []) item._onResize();
+                    });
+                    window?.addEventListener(`resize`, changed);
+                    document.fonts?.addEventListener(`loadingdone`, changed);
+                }
+                members.add(fitter);
+                for (const element of new Set([fitter.owner.element, fitter.heightBoundary].filter(Boolean))) {
+                    let matches = elements.get(element);
+                    if (!matches) { elements.set(element, matches = new Set()); this.observer?.observe(element); }
+                    matches.add(fitter);
+                }
+            },
+            remove(fitter) {
+                members.delete(fitter);
+                for (const element of new Set([fitter.owner.element, fitter.heightBoundary].filter(Boolean))) {
+                    const matches = elements.get(element);
+                    matches?.delete(fitter);
+                    if (matches?.size === 0) { elements.delete(element); this.observer?.unobserve(element); }
+                }
+                if (!members.size) {
+                    this.observer?.disconnect(); this.observer = null;
+                    window?.removeEventListener(`resize`, changed);
+                    document.fonts?.removeEventListener(`loadingdone`, changed);
+                    this.range = null;
+                }
+            }
+        };
+        uiTextFitPools.set(document, pool);
+        return pool;
+    }
 
+    let UITextFitter = class UITextFitter {
+        constructor(owner, { min = 10, max = 40, steps = 10, renderedRange = false, heightBoundary = null, wrapBelow = null } = {}) {
+            if (typeof min !== `number` || !Number.isFinite(min) || min <= 0 ||
+                max !== `css` && (typeof max !== `number` || !Number.isFinite(max) || max < min))
+                throw new Error(`Text fitting requires positive min <= max font sizes, or max: "css".`);
             if (!Number.isInteger(steps) || steps < 1 || steps > 20)
                 throw new Error(`Text fitting steps must be an integer from 1 to 20.`);
-
+            if (typeof renderedRange !== `boolean`)
+                throw new TypeError(`Rendered text bounds must be enabled with a boolean.`);
+            if (heightBoundary !== null && (heightBoundary.nodeType !== 1 || heightBoundary.ownerDocument !== owner.document))
+                throw new TypeError(`A text height boundary must be an element in the same document.`);
+            if (wrapBelow !== null && (heightBoundary === null || typeof wrapBelow !== `number` || !Number.isFinite(wrapBelow) || wrapBelow <= 0 || wrapBelow > 1))
+                throw new TypeError(`Wrapping requires a height boundary and a ratio greater than zero and at most one.`);
             if (owner._children.length !== 0)
                 throw new Error(`Fit the leaf text element, not its container.`);
-
             this.owner = owner;
-            this.min = min;
-            this.max = max;
-            this.steps = steps;
-            this._active = false;
-            this._disposed = false;
-            this._observer = null;
-            this._running = false;
-            this._lastWidth = -1;
-            this._lastHeight = -1;
+            this.min = min; this.max = max; this.steps = steps; this.renderedRange = renderedRange;
+            this.heightBoundary = heightBoundary; this.wrapBelow = wrapBelow;
+            this._whiteSpace = owner.element.style.whiteSpace;
+            this._active = false; this._disposed = false; this._running = false;
+            this._settling = false;
+            this._pool = null; this._cacheKey = null; this._runKey = null; this._lastFont = null;
+            this.fitPasses = 0; this.measurementPasses = 0; this.cacheHits = 0;
         }
+        get isDisposed() { return this._disposed; }
+        get running() { return this._running || this._settling; }
         activate = () => {
             assertUIMutationAllowed();
-            if (this._active || this._disposed)
-                return;
-
+            if (this._active || this._disposed) return;
             this._active = true;
-            const Observer = this.owner.document.defaultView?.ResizeObserver;
-            if (Observer) {
-                this._observer = new Observer(this._onResize);
-                this._observer.observe(this.owner.element);
-            }
-
-            this.owner.document.fonts?.addEventListener(`loadingdone`, this.refresh);
+            this._pool = uiTextFitPool(this.owner.document);
+            this._pool.add(this);
             this.refresh();
         }
         _onResize = () => {
-            if (this._active && !this._running)
-                this.owner.scheduler.measure(this._checkResize);
+            if (this._active && !this.running) this.refresh();
         }
-        _checkResize = () => {
-            if (!this._active)
-                return;
-
-            const element = this.owner.element;
-            if (element.clientWidth !== this._lastWidth || element.clientHeight !== this._lastHeight)
-                this.refresh();
-        }
-        refresh = () => {
+        refresh = ({ force = false } = {}) => {
             assertUIMutationAllowed();
-            if (!this._active)
-                return;
-
-            this.owner.scheduler.cancel(this._measure);
-            this.owner.scheduler.cancel(this._apply);
+            if (force) { this._cacheKey = null; this._runKey = null; }
+            if (this._active) this.owner.scheduler.measure(this._check);
+        }
+        _key(width, height) {
+            const element = this.owner.element;
+            const style = this.owner.document.defaultView?.getComputedStyle?.(element) ?? element.style;
+            // Exclude our own fitted font size. Text, geometry and typography are
+            // otherwise part of the cache; loaded fonts explicitly invalidate it.
+            return JSON.stringify([width, height, this.heightBoundary?.clientHeight, element.textContent, element.className,
+                (element.style.cssText || ``).split(`;`).map(part => part.trim()).filter(part => part && !/^(?:font|font-size)\s*:/.test(part) && !(this.wrapBelow !== null && /^white-space\s*:/.test(part))).join(`;`),
+                style.fontFamily, style.fontWeight, style.fontStyle, style.fontStretch,
+                style.letterSpacing, style.wordSpacing, this.wrapBelow === null ? style.whiteSpace : null, style.overflowWrap,
+                style.wordBreak, style.textTransform]);
+        }
+        _check = () => {
+            if (!this._active) return;
+            const element = this.owner.element, width = element.clientWidth, height = element.clientHeight;
+            if (!width || !height) return;
+            const key = this._key(width, height);
+            if (key === this._cacheKey && element.style.fontSize === this._lastFont) { this.cacheHits++; return; }
+            if (this.running && key === this._runKey) return;
+            for (const callback of [this._begin, this._measure, this._apply, this._finish]) this.owner.scheduler.cancel(callback);
+            this._runKey = key;
             this.owner.scheduler.write(this._begin);
         }
         _begin = () => {
-            if (!this._active)
-                return;
-
-            this._running = true;
-            this._low = this.min;
-            this._high = this.max;
-            this._best = this.min;
-            this._current = this.max;
-            this._step = 0;
-            this.owner.element.style.fontSize = UIStyle.px(this._current);
+            if (!this._active) return;
+            this.fitPasses++;
+            this._running = true; this._settling = false; this._step = -1; this._best = this.min;
+            this._mode = this.wrapBelow === null ? `fixed` : `initial`;
+            this._heightLimit = null;
+            if (this.wrapBelow !== null) this.owner.element.style.whiteSpace = `nowrap`;
+            this._low = this.min; this._high = this.max; this._current = this.max;
+            if (this.max === `css`) this.owner.element.style.removeProperty(`font-size`);
+            else this.owner.element.style.fontSize = UIStyle.px(this.max);
             this.owner.scheduler.measure(this._measure);
         }
-        _measure = () => {
-            if (!this._active)
-                return;
-
+        _fits(width, height) {
             const element = this.owner.element;
-            this._lastWidth = element.clientWidth;
-            this._lastHeight = element.clientHeight;
-            if (this._lastWidth === 0 || this._lastHeight === 0) {
-                this._running = false;
-                return;
+            if (element.scrollWidth > width || this.heightBoundary === null && element.scrollHeight > height) return false;
+            if (this.heightBoundary !== null && this.heightBoundary.getBoundingClientRect().height > this._heightLimit + 0.5) return false;
+            if (!this.renderedRange) return true;
+            const range = this._pool.range ??= this.owner.document.createRange();
+            if (typeof range.getBoundingClientRect !== `function`) return true;
+            range.selectNodeContents(element);
+            const text = range.getBoundingClientRect(), box = element.getBoundingClientRect();
+            return !text.width || text.left >= box.left - 0.25 && text.right <= box.right + 0.25 &&
+                (this.heightBoundary !== null || text.top >= box.top - 0.25 && text.bottom <= box.bottom + 0.25);
+        }
+        _measure = () => {
+            if (!this._active) return;
+            const element = this.owner.element, width = element.clientWidth, height = element.clientHeight;
+            if (!width || !height) { this._running = false; return; }
+            this.measurementPasses++;
+            if (this._current === `css`) {
+                const computed = this.owner.document.defaultView.getComputedStyle(element);
+                this._current = this._high = Math.max(this.min, parseFloat(computed.fontSize) || this.min);
             }
-
-            const fits = element.scrollWidth <= this._lastWidth && element.scrollHeight <= this._lastHeight;
-            if (fits) {
-                this._best = this._current;
-                this._low = this._current;
+            if (this.heightBoundary !== null && this._heightLimit === null)
+                this._heightLimit = this.heightBoundary.getBoundingClientRect().height;
+            if (this._mode === `initial`) {
+                const range = this._pool.range ??= this.owner.document.createRange();
+                range.selectNodeContents(element);
+                const needed = range.getBoundingClientRect?.().width ?? element.scrollWidth;
+                this._mode = `fixed`;
+                if (needed > width) {
+                    const singleLine = Math.max(this.min, this._current * width / needed);
+                    const preferred = Math.max(this.min, this._current * this.wrapBelow);
+                    this._mode = singleLine >= preferred ? `single` : `wrap`;
+                    this._low = this._best = this._mode === `single` ? this.min : singleLine;
+                    this._high = this._current = this._mode === `single` ? singleLine : preferred;
+                    this._atCssMaximum = false;
+                    this.owner.scheduler.write(this._apply);
+                    return;
+                }
             }
-            else {
-                this._high = this._current;
-            }
-
+            const fits = this._fits(width, height);
+            if (fits) { this._best = this._current; this._low = this._current; }
+            else this._high = this._current;
             this._step++;
-            this._running = this._step < this.steps && this._high - this._low > 0.25;
+            this._atCssMaximum = this.max === `css` && this._mode === `fixed` && this._step === 0 && fits;
+            this._running = !this._atCssMaximum && this._step < this.steps && this._high - this._low > 0.25;
             this._current = this._running ? (this._low + this._high) / 2 : this._best;
             this.owner.scheduler.write(this._apply);
         }
         _apply = () => {
-            if (!this._active)
-                return;
-
-            this.owner.element.style.fontSize = UIStyle.px(this._current);
-            if (this._running)
-                this.owner.scheduler.measure(this._measure);
+            if (!this._active) return;
+            const element = this.owner.element;
+            if (this.wrapBelow !== null) element.style.whiteSpace = this._mode === `wrap` ? `normal` : `nowrap`;
+            if (this._atCssMaximum) element.style.removeProperty(`font-size`);
+            else element.style.fontSize = UIStyle.px(this._current);
+            if (this._running) this.owner.scheduler.measure(this._measure);
+            else { this._settling = true; this.owner.scheduler.measure(this._finish); }
+        }
+        _finish = () => {
+            if (!this._active) return;
+            const element = this.owner.element;
+            this._cacheKey = this._runKey = this._key(element.clientWidth, element.clientHeight);
+            this._lastFont = element.style.fontSize;
+            this._settling = false;
         }
         deactivate = () => {
             assertUIMutationAllowed();
-            if (!this._active)
-                return;
-
-            this._active = false;
-            this._running = false;
-            this._observer?.disconnect();
-            this._observer = null;
-            this.owner.document.fonts?.removeEventListener(`loadingdone`, this.refresh);
-            for (const callback of [this._begin, this._measure, this._apply, this._checkResize]) {
-                this.owner.scheduler.cancel(callback);
-            }
+            if (!this._active) return;
+            this._active = false; this._running = false; this._settling = false;
+            this._pool.remove(this); this._pool = null;
+            for (const callback of [this._check, this._begin, this._measure, this._apply, this._finish]) this.owner.scheduler.cancel(callback);
         }
         dispose = () => {
             assertUIMutationAllowed();
-            if (this._disposed)
-                return;
-
-            this.deactivate();
-            this._disposed = true;
+            if (this._disposed) return;
+            this.deactivate(); this._disposed = true;
+            if (this.wrapBelow !== null) this.owner.element.style.whiteSpace = this._whiteSpace;
             this.owner._activeResources.delete(this);
-            if (this.owner._fitter === this)
-                this.owner._fitter = null;
+            if (this.owner._fitter === this) this.owner._fitter = null;
         }
     }
+
 
     let UIButton = class UIButton extends UIElement {
         constructor(name, text, onClick = null, options = {}) {
@@ -18409,15 +19281,16 @@
                 this.setText(text);
             }
 
-            if (onClick !== null)
-                this.on(`click`, onClick);
+            this._initialClick = onClick === null ? null : this.on(`click`, onClick);
         }
+        bindAction = (action, options = {}) => new UIButtonAction(this, action, options);
     }
 
     let UIInputElement = class UIInputElement extends UIElement {
         constructor(name, { type = `text`, ...options } = {}) {
-            super(name, { ...options, tag: `input` });
-            this.element.type = type;
+            super(name, { ...options, tag: options.tag ?? `input` });
+            if (this.element.localName === `input`)
+                this.element.type = type;
             this._inputConnections = new Map();
             this.own(() => this._inputConnections.clear());
         }
@@ -18437,6 +19310,11 @@
 
             return this._connectInput(`checked`, variable, () => this.element.checked, () => Boolean(variable.value), event, null);
         }
+        bindDraft = (source, options = {}) => new UIFormField(this, {
+            read: source,
+            ...(source instanceof VariableBase && !(source instanceof DependentVariable) ? { write: value => { source.value = value; } } : {}),
+            ...options,
+        });
         _connectInput(property, variable, read, getValue, event, onError) {
             this._assertAlive();
             this._inputConnections.get(property)?.dispose();
@@ -18464,6 +19342,14 @@
             this._inputConnections.set(property, connection);
             return connection;
         }
+    }
+
+    let UITextArea = class UITextArea extends UIInputElement {
+        constructor(name, options = {}) { super(name, { ...options, tag: `textarea` }); }
+    }
+
+    let UISelect = class UISelect extends UIInputElement {
+        constructor(name, options = {}) { super(name, { ...options, tag: `select` }); }
     }
 
     let UIIcon = class UIIcon extends UIElement {
@@ -18546,69 +19432,172 @@
     }
 
     let Popup = class Popup extends UIElement {
-        constructor(name, title, message, { buttons = [new PopupButtonInfo(`Close`)], modal = true, ...options } = {}) {
+        constructor(name, title, message = ``, { buttons = [new PopupButtonInfo(`Close`)], modal = true,
+            compose = true, content = null, actions = null, focusRoot = null, initialFocus = null,
+            closeOnEscape = true, closeOnBackdrop = false, restoreFocus = true,
+            onRequestClose = null, onClose = null, onKeyDown = null, className = null, style = null, ...options } = {}) {
             super(name, { ...options, tag: `dialog`, shown: false });
+            if ([onRequestClose, onClose, onKeyDown].some(callback => callback !== null && typeof callback !== `function`))
+                throw new TypeError(`Popup close policies must be functions.`);
+            if (focusRoot !== null && (focusRoot.nodeType !== 1 || !this.element.contains(focusRoot)))
+                throw new TypeError(`Popup focus root must belong to its element.`);
             this.modal = Boolean(modal);
+            this.closeOnEscape = Boolean(closeOnEscape);
+            this.closeOnBackdrop = Boolean(closeOnBackdrop);
+            this._restoreFocus = Boolean(restoreFocus);
+            this._onRequestClose = onRequestClose;
+            this._onClose = onClose;
+            this._onKeyDown = onKeyDown;
+            this._initialFocus = initialFocus;
+            this._focusRoot = focusRoot ?? this.element;
+            this._adopted = options.element != null;
             this._previousFocus = null;
-            this.title = this.addText(`${name}Title`, title, { tag: `h2` });
-            this.message = this.addText(`${name}Message`, message, { tag: `p` });
-            this.buttonPanel = this.addPanel(`${name}Buttons`).makeRow({ gap: 8 });
-            this.element.setAttribute(`aria-labelledby`, this.title.element.id);
-            this.element.setAttribute(`aria-describedby`, this.message.element.id);
-            this.buttons = buttons.map((info, index) => {
-                if (!(info instanceof PopupButtonInfo))
-                    throw new Error(`Popup buttons must be PopupButtonInfo values.`);
-
-                return this.buttonPanel.addButton(`${name}Button${index}`, info.text, event => {
-                    info.onClick?.(event, this);
-                    if (info.closeWhenClicked)
-                        this.hide();
+            this._closeReason = `hide`;
+            this._nativeDialog = typeof this.element.showModal === `function`;
+            this.title = this.message = this.content = this.buttonPanel = this.actions = null;
+            this.buttons = [];
+            if (className !== null) this.element.className = className;
+            if (style !== null) this.setStyle(style);
+            if (compose) {
+                this.title = this.addText(`${name}Title`, title, { tag: `h2` });
+                this.message = this.addText(`${name}Message`, message ?? ``, { tag: `p`, shown: message !== null });
+                this.content = this.addPanel(`${name}Content`);
+                this.buttonPanel = this.actions = this.addPanel(`${name}Buttons`).makeRow({ gap: 8, wrap: true });
+                this.element.setAttribute(`aria-labelledby`, this.title.element.id);
+                if (message !== null) this.element.setAttribute(`aria-describedby`, this.message.element.id);
+                this._composeSlot(this.content, content);
+                this.buttons = buttons.map((info, index) => {
+                    if (!(info instanceof PopupButtonInfo))
+                        throw new Error(`Popup buttons must be PopupButtonInfo values.`);
+                    return this.buttonPanel.addButton(`${name}Button${index}`, info.text, event => {
+                        info.onClick?.(event, this);
+                        if (info.closeWhenClicked) this.requestClose(`action`, event);
+                    });
                 });
-            });
+                this._composeSlot(this.actions, actions);
+            }
             this.on(`cancel`, event => {
                 event.preventDefault();
-                this.hide();
+                if (this.closeOnEscape) this.requestClose(`escape`, event);
             });
-            this.on(`close`, () => this.hide());
+            // A queued close from an earlier opening must not close a reopened popup.
+            this.on(`close`, () => { if (!this.element.open) this.hide(); });
+            this.on(`click`, event => {
+                if (!this.closeOnBackdrop || event.target !== this.element) return;
+                if (this._nativeDialog) {
+                    const rect = this.element.getBoundingClientRect();
+                    if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) return;
+                }
+                this.requestClose(`backdrop`, event);
+            });
         }
-
+        static _stacks = new WeakMap();
+        static topmost(documentObject = globalThis.document) {
+            const stack = Popup._stacks.get(documentObject);
+            for (let index = (stack?.length ?? 0) - 1; index >= 0; index--)
+                if (stack[index].isActive && stack[index].element.isConnected) return stack[index];
+            return null;
+        }
+        _composeSlot(slot, content) {
+            if (content === null) return;
+            if (content instanceof UIElement) slot.add(content);
+            else if (typeof content === `function`) content(slot, this);
+            else throw new TypeError(`Popup slots accept a UI element or composition callback.`);
+        }
         open = (target = this.document.body) => {
             this._assertAlive();
-            this._previousFocus = this.document.activeElement;
-            if (this.parent === null)
-                this.mount(target);
-
+            if (!this.isActive && !this.shown.value) this._previousFocus = this.document.activeElement;
+            if (this.parent === null && !this.isMounted) {
+                if (this._adopted && this.element.parentNode) this.mountInPlace();
+                else this.mount(target);
+            }
             this.show();
             return this;
         }
+        requestClose = (reason = `dismiss`, event = null) => {
+            this._assertAlive();
+            if (this._onRequestClose?.(reason, this, event) === false) return false;
+            this._closeReason = reason;
+            this.hide();
+            return true;
+        }
+        focusInitial = () => {
+            this._assertAlive();
+            this.scheduler?.afterFlush(this._focusInitial);
+            return this;
+        }
+        _focusable() {
+            return [...this._focusRoot.querySelectorAll(`button,input,select,textarea,a[href],summary,[tabindex],[contenteditable="true"]`)]
+                .filter(element => !element.disabled && element.tabIndex >= 0 && !element.closest(`[hidden],[inert]`) &&
+                    (typeof element.getClientRects !== `function` || element.getClientRects().length > 0));
+        }
+        _focusInitial = () => {
+            if (!this.isActive || !this._isTopmost()) return;
+            // Opening or replacing content does not steal an existing selection.
+            if (this.document.activeElement !== this._focusRoot && this._focusRoot.contains(this.document.activeElement)) return;
+            let target = typeof this._initialFocus === `function` ? this._initialFocus(this) : this._initialFocus;
+            if (typeof target === `string`) target = this._focusRoot.querySelector(target);
+            if (target instanceof UIElement) target = target.element;
+            target ??= this._focusRoot.querySelector(`[autofocus]`) ?? this._focusable()[0] ?? this._focusRoot;
+            if (!this._focusRoot.contains(target) && target !== this._focusRoot)
+                throw new Error(`Popup initial focus must belong to its content.`);
+            if (target === this._focusRoot && !target.hasAttribute(`tabindex`)) target.setAttribute(`tabindex`, `-1`);
+            target.focus?.({ preventScroll: true });
+        }
+        _isTopmost() { return Popup.topmost(this.document) === this; }
+        _keydown = event => {
+            if (!this.isActive || !this._isTopmost() || event.defaultPrevented) return;
+            if (this._onKeyDown?.(event, this) === true) {
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
+            if (event.key === `Escape` && !this._nativeDialog && this.closeOnEscape) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.requestClose(`escape`, event);
+            }
+            if (event.key !== `Tab` || !this.modal) return;
+            const focusable = this._focusable();
+            const index = focusable.indexOf(this.document.activeElement);
+            if (!focusable.length) {
+                event.preventDefault();
+                this._focusInitial();
+            }
+            else if (index < 0 || event.shiftKey && index === 0 || !event.shiftKey && index === focusable.length - 1) {
+                event.preventDefault();
+                focusable[event.shiftKey ? focusable.length - 1 : 0].focus({ preventScroll: true });
+            }
+        }
         _activeChanged(active) {
             if (active) {
-                if (this.element.open)
-                    return;
-
-                if (this.modal && typeof this.element.showModal === `function`) {
-                    this.element.showModal();
+                let stack = Popup._stacks.get(this.document);
+                if (!stack) Popup._stacks.set(this.document, stack = []);
+                if (!stack.includes(this)) stack.push(this);
+                this.document.addEventListener(`keydown`, this._keydown, true);
+                if (!this.element.open) {
+                    if (this.modal && this._nativeDialog) this.element.showModal();
+                    else if (typeof this.element.show === `function`) this.element.show();
+                    else {
+                        this.element.open = true;
+                        this.element.setAttribute(`role`, `dialog`);
+                        this.element.setAttribute(`aria-modal`, `${this.modal}`);
+                    }
                 }
-                else if (typeof this.element.show === `function`) {
-                    this.element.show();
-                }
-                else {
-                    this.element.open = true;
-                    this.element.setAttribute(`role`, `dialog`);
-                    this.element.setAttribute(`aria-modal`, `${this.modal}`);
-                    this.buttons[0]?.element.focus();
-                }
+                this.scheduler.afterFlush(this._focusInitial);
             }
             else {
-                if (typeof this.element.close === `function`) {
-                    this.element.close();
-                }
-                else {
-                    this.element.open = false;
-                }
-
-                if (this._previousFocus?.isConnected)
-                    this._previousFocus.focus();
+                const stack = Popup._stacks.get(this.document), index = stack?.indexOf(this) ?? -1;
+                if (index >= 0) stack.splice(index, 1);
+                this.document.removeEventListener(`keydown`, this._keydown, true);
+                this.scheduler?.cancel(this._focusInitial);
+                if (this.element.open && typeof this.element.close === `function`) this.element.close();
+                else this.element.open = false;
+                if (this._restoreFocus && this._previousFocus?.isConnected)
+                    this._previousFocus.focus({ preventScroll: true });
+                this._previousFocus = null;
+                if (index >= 0) this._onClose?.(this._closeReason, this);
+                this._closeReason = `hide`;
             }
         }
     }
@@ -18734,6 +19723,639 @@
         }
     }
 
+
+    let UIButtonAction = class UIButtonAction {
+        constructor(owner, action, { disabled = false, pending = false, onResult = null, onError = null,
+            restoreFocus = false, bindDisabled = true, checkDisabled = true, bindClick = true } = {}) {
+            if (!(owner instanceof UIElement) || owner.isDisposed || typeof action !== `function`)
+                throw new TypeError(`Button actions need a live UI element and an action.`);
+            if ([onResult, onError].some(callback => callback !== null && typeof callback !== `function`))
+                throw new TypeError(`Button result and error handlers must be functions.`);
+            owner._assertAlive();
+            owner._initialClick?.();
+            owner._initialClick = null;
+            owner._buttonAction?.dispose();
+            this.owner = owner;
+            this.pending = new BooleanVariable(`${owner.safeName}ActionPending`, false);
+            this.error = new StringVariable(`${owner.safeName}ActionError`, ``);
+            this._action = action;
+            this._onResult = onResult;
+            this._onError = onError;
+            this._restoreFocus = Boolean(restoreFocus);
+            this._checkDisabled = Boolean(checkDisabled);
+            this._disposed = false;
+            this._focusPending = false;
+            const getDisabled = uiCalculation(disabled), getPending = uiCalculation(pending);
+            this._disabled = new BooleanDependentVariable(`${owner.safeName}ActionDisabled`, () => Boolean(getDisabled()));
+            this._externalPending = new BooleanDependentVariable(`${owner.safeName}ActionExternalPending`, () => Boolean(getPending()));
+            this._cleanups = [];
+            if (bindDisabled === `preserve`) {
+                const element = owner.element;
+                let saved = null;
+                const restore = () => {
+                    if (saved === null) return;
+                    element.disabled = saved.disabled;
+                    for (const [name, value] of saved.attributes)
+                        value === null ? element.removeAttribute(name) : element.setAttribute(name, value);
+                    saved = null;
+                };
+                this._cleanups.push(owner.bind(`ActionPending`, () => this.pending.value || this._externalPending.value, active => {
+                    if (!active) { restore(); return; }
+                    saved ??= { disabled: element.disabled, attributes: [`aria-disabled`, `aria-busy`].map(name => [name, element.getAttribute(name)]) };
+                    element.disabled = true;
+                    element.setAttribute(`aria-disabled`, `true`);
+                    element.setAttribute(`aria-busy`, `true`);
+                }, { type: VariableType.BOOLEAN }));
+                this._cleanups.push(restore);
+            }
+            else {
+                if (bindDisabled) {
+                    this._cleanups.push(owner.bindProperty(`disabled`, () => this.pending.value || this._externalPending.value || this._disabled.value));
+                    this._cleanups.push(owner.bindAttribute(`aria-disabled`, () => String(this.pending.value || this._externalPending.value || this._disabled.value)));
+                }
+                this._cleanups.push(owner.bindAttribute(`aria-busy`, () => String(this.pending.value || this._externalPending.value)));
+            }
+            if (bindClick) this._cleanups.push(owner.on(`click`, this.execute));
+            this._cleanups.push(owner.onVisibility(active => {
+                if (!active) { this._focusPending = false; owner.scheduler?.cancel(this._restore); }
+            }));
+            owner._buttonAction = this;
+            owner.own(this.dispose);
+        }
+        get isDisposed() { return this._disposed; }
+        _read(source) {
+            const reader = new ManualVariable(source);
+            try { return reader.value; }
+            finally { reader.dispose(); }
+        }
+        execute = event => {
+            assertUIMutationAllowed();
+            if (this._disposed || this.pending.value || this._read(this._externalPending) ||
+                this._checkDisabled && (this.owner.element.disabled || this._read(this._disabled))) return undefined;
+            const focused = this._restoreFocus && this.owner.document.activeElement === this.owner.element;
+            batch(() => { this.pending.value = true; this.error.value = ``; });
+            const result = value => {
+                if (this._disposed) return value;
+                const followup = this._onResult?.(value, this);
+                return followup && typeof followup.then === `function` ? Promise.resolve(followup).then(() => value) : value;
+            };
+            const failure = cause => {
+                if (!this._disposed) this.error.value = String(cause?.message ?? cause);
+                if (this._onError) return this._onError(cause, this);
+                throw cause;
+            };
+            const finish = () => {
+                if (this._disposed) return;
+                this.pending.value = false;
+                if (focused && this.owner.isActive) {
+                    this._focusPending = true;
+                    this.owner.scheduler.afterFlush(this._restore);
+                }
+            };
+            let output, handledError = false;
+            try {
+                output = this._action(event, this);
+                if (output && typeof output.then === `function`)
+                    return Promise.resolve(output).then(result).catch(failure).finally(finish);
+                output = result(output);
+            }
+            catch (cause) {
+                handledError = true;
+                try { output = failure(cause); }
+                catch (error) { finish(); throw error; }
+            }
+            if (output && typeof output.then === `function`)
+                return (handledError ? Promise.resolve(output) : Promise.resolve(output).catch(failure)).finally(finish);
+            finish();
+            return output;
+        }
+        _restore = () => {
+            if (!this._focusPending || this._disposed) return;
+            this._focusPending = false;
+            const element = this.owner.element, document = this.owner.document;
+            if (this.owner.isActive && element.isConnected && !element.disabled && document.activeElement === document.body)
+                element.focus({ preventScroll: true });
+        }
+        dispose = () => {
+            assertUIMutationAllowed();
+            if (this._disposed) return;
+            this._disposed = true;
+            this._focusPending = false;
+            this.owner.scheduler?.cancel(this._restore);
+            this.pending.value = false;
+            this.owner._cleanups.delete(this.dispose);
+            for (const item of this._cleanups.splice(0).reverse())
+                typeof item === `function` ? item() : item.dispose();
+            if (this.owner._buttonAction === this) this.owner._buttonAction = null;
+        }
+    };
+
+
+    // Drafts share the ordinary input binding and UI ownership. Sources are read
+    // lazily; a dirty field keeps only its own edit, never a copied form/document.
+    let UIFormField = class UIFormField {
+        constructor(view, { key = view.element.id || view.name, read = null, write = null,
+            property = view.element.type === `checkbox` ? `checked` : `value`,
+            parse = value => value, format = null, validate = null, errorElement = null,
+            events = [`input`, `change`], eventOptions = { capture: true }, shown = null } = {}) {
+            if (!(view instanceof UIElement) || view.isDisposed)
+                throw new TypeError(`A form field needs a live UI element.`);
+            if (typeof key !== `string` || key === `` || ![`value`, `checked`].includes(property))
+                throw new TypeError(`A form field needs a nonempty key and value or checked property.`);
+            if (typeof parse !== `function` || (format !== null && typeof format !== `function`) ||
+                (validate !== null && typeof validate !== `function`) || (write !== null && typeof write !== `function`))
+                throw new TypeError(`Form conversion, validation and write callbacks must be functions.`);
+            if (!Array.isArray(events) || events.some(event => typeof event !== `string` || !event))
+                throw new TypeError(`Form events must be nonempty strings.`);
+            if (errorElement !== null && (!(errorElement instanceof UIElement) || errorElement.isDisposed))
+                throw new TypeError(`A field error element must be a live UI element.`);
+
+            view._assertAlive();
+            this.view = view;
+            this.key = key;
+            this.property = property;
+            this._parse = parse;
+            this._validate = validate;
+            this._write = write;
+            this._disposed = false;
+            this._revision = 0;
+            this._cleanups = [];
+            this._boolean = property === `checked`;
+            const type = this._boolean ? VariableType.BOOLEAN : VariableType.STRING;
+            this._convert = value => this._boolean ? Boolean(value) : `${value ?? ``}`;
+            const initial = this._convert(view.element[property]);
+            this._draft = new Variable(`${view.safeName}Draft`, initial, { type });
+            this._dirty = new BooleanVariable(`${view.safeName}Dirty`, false);
+            this._error = new Variable(`${view.safeName}Error`, null, { type: VariableType.nullable(VariableType.STRING) });
+            this._localCommitted = read === null ? new Variable(`${view.safeName}Committed`, initial, { type }) : null;
+            const source = read === null ? () => this._localCommitted.value : uiCalculation(read);
+            const display = format ?? this._convert;
+            this._source = new DependentVariable(`${view.safeName}FormSource`, () => this._convert(display(source())), { type });
+            this._base = initial;
+
+            // Input.bindValue, bindChecked and bindDraft deliberately replace each
+            // other: a control has one authoritative native input writer.
+            view._inputConnections ??= new Map();
+            view._inputConnections.get(property)?.dispose();
+            view._inputConnections.set(property, this);
+            this._cleanups.push(() => {
+                if (view._inputConnections.get(property) === this)
+                    view._inputConnections.delete(property);
+            });
+            this._valueBinding = view.bindProperty(property, () => this.value, type);
+            this._cleanups.push(this._valueBinding);
+            for (const event of new Set(events))
+                this._cleanups.push(view.on(event, () => this.set(view.element[property]), eventOptions));
+            if (validate !== null || errorElement !== null)
+                this._cleanups.push(view.bindAttribute(`aria-invalid`, () => this.error === null ? null : `true`));
+            if (errorElement !== null) {
+                this._cleanups.push(errorElement.bindText(() => this.error ?? ``));
+                errorElement.bindShown(() => this.error !== null);
+                view.element.setAttribute(`aria-describedby`, [...new Set([
+                    ...(view.element.getAttribute(`aria-describedby`) || ``).split(/\s+/).filter(Boolean), errorElement.element.id,
+                ])].join(` `));
+            }
+            if (shown !== null)
+                view.bindShown(shown);
+            view.own(this.dispose);
+        }
+
+        get isDisposed() { return this._disposed; }
+        get dirty() { return this._dirty.value; }
+        get error() { return this._error.value; }
+        get value() { return this.dirty ? this._draft.value : this._readSource(); }
+        get conflicted() { return this.dirty && !Object.is(this._readSource(), this._base); }
+        _readSource() {
+            if (currentCalculation !== null)
+                return this._source.value;
+            const reader = new ManualVariable(this._source);
+            try { return reader.value; }
+            finally { reader.dispose(); }
+        }
+        _assertAlive() {
+            assertUIMutationAllowed();
+            if (this._disposed)
+                throw new Error(`Form field ${this.key} is disposed.`);
+        }
+        set = value => {
+            this._assertAlive();
+            const display = this._convert(value);
+            if (!this.dirty)
+                this._base = this._readSource();
+            this._revision++;
+            batch(() => {
+                this._draft.value = display;
+                this._dirty.value = !Object.is(display, this._base);
+                this._error.value = null;
+            });
+            return this;
+        }
+        parsedValue = () => this._parse(this.value, this);
+        validate = () => {
+            this._assertAlive();
+            let value, error = null;
+            try {
+                value = this.parsedValue();
+                const result = this._validate?.(value, this);
+                if (result !== null && result !== undefined && typeof result !== `string`)
+                    throw new TypeError(`Field validation must return an error string or null.`);
+                error = result || null;
+            }
+            catch (failure) {
+                error = String(failure?.message ?? failure);
+            }
+            this._error.value = error;
+            return { valid: error === null, value, error };
+        }
+        accept = () => {
+            if (this._disposed) return this;
+            this._assertAlive();
+            batch(() => {
+                if (this._localCommitted !== null)
+                    this._localCommitted.value = this.value;
+                this._dirty.value = false;
+                this._error.value = null;
+            });
+            this._revision++;
+            this._valueBinding.refresh({ force: true });
+            return this;
+        }
+        reset = () => {
+            this._assertAlive();
+            batch(() => {
+                this._dirty.value = false;
+                this._error.value = null;
+            });
+            this._revision++;
+            this._valueBinding.refresh({ force: true });
+            return this;
+        }
+        cancel = () => this.reset();
+        dispose = () => {
+            assertUIMutationAllowed();
+            if (this._disposed) return;
+            this._disposed = true;
+            this.view._cleanups.delete(this.dispose);
+            for (const item of this._cleanups.splice(0).reverse())
+                typeof item === `function` ? item() : item.dispose();
+        }
+    };
+
+    let UIFormFields = class UIFormFields {
+        constructor(owner, fields, { submit = null } = {}) {
+            if (!(owner instanceof UIElement) || owner.isDisposed || !Array.isArray(fields))
+                throw new TypeError(`A form needs a live UI owner and field descriptors.`);
+            if (submit !== null && typeof submit !== `function`)
+                throw new TypeError(`Form submission must be a function.`);
+            owner._assertAlive();
+            this.owner = owner;
+            this.fields = new Map();
+            this._submit = submit;
+            this._disposed = false;
+            this._submission = null;
+            this._pending = new BooleanVariable(`${owner.safeName}FormPending`, false);
+            this._error = new Variable(`${owner.safeName}FormError`, null, { type: VariableType.nullable(VariableType.STRING) });
+            // Reject duplicate keys before replacing any native connections.
+            const keys = new Set();
+            for (const options of fields) {
+                const key = options.key ?? options.view?.element.id ?? options.view?.name;
+                if (keys.has(key)) throw new Error(`Duplicate form field: ${key}.`);
+                keys.add(key);
+            }
+            try {
+                for (const { view, ...options } of fields) {
+                    const field = new UIFormField(view, options);
+                    this.fields.set(field.key, field);
+                }
+            }
+            catch (error) {
+                this.dispose();
+                throw error;
+            }
+            owner.own(this.dispose);
+        }
+        get isDisposed() { return this._disposed; }
+        get dirty() { return [...this.fields.values()].some(field => field.dirty); }
+        get conflicted() { return [...this.fields.values()].some(field => field.conflicted); }
+        get pending() { return this._pending.value; }
+        get error() { return this._error.value; }
+        field = key => {
+            const field = this.fields.get(key);
+            if (!field) throw new Error(`Unknown form field: ${key}.`);
+            return field;
+        }
+        value = key => this.field(key).value;
+        set = (key, value) => { this.field(key).set(value); return this; };
+        accept = () => {
+            if (this._disposed) return this;
+            assertUIMutationAllowed();
+            batch(() => { for (const field of this.fields.values()) field.accept(); this._error.value = null; });
+            return this;
+        }
+        reset = () => {
+            this._assertAlive();
+            batch(() => { for (const field of this.fields.values()) field.reset(); this._error.value = null; });
+            return this;
+        }
+        cancel = () => this.reset();
+        _assertAlive() {
+            assertUIMutationAllowed();
+            if (this._disposed) throw new Error(`Form is disposed.`);
+        }
+        validate = () => {
+            this._assertAlive();
+            const values = Object.create(null), errors = Object.create(null);
+            batch(() => {
+                for (const [key, field] of this.fields) {
+                    const result = field.validate();
+                    if (result.valid) values[key] = result.value;
+                    else errors[key] = result.error;
+                }
+            });
+            return { valid: Object.keys(errors).length === 0, values, errors };
+        }
+        apply = async (submit = this._submit) => {
+            this._assertAlive();
+            if (this.pending) return { applied: false, pending: true };
+            const validation = this.validate();
+            if (!validation.valid) return { applied: false, errors: validation.errors };
+            if (submit !== null && typeof submit !== `function`)
+                throw new TypeError(`Form submission must be a function.`);
+            if (submit === null && [...this.fields.values()].some(field => field.dirty && field._write === null))
+                throw new Error(`Applying a form requires a submit callback or writers for its dirty fields.`);
+            const revisions = new Map([...this.fields].map(([key, field]) => [key, field._revision]));
+            const submission = {};
+            this._submission = submission;
+            batch(() => { this._pending.value = true; this._error.value = null; });
+            try {
+                // External work is deliberately outside a transaction. With native
+                // field writers, commit the already-validated values atomically.
+                const result = submit !== null ? await submit(validation.values, this) : transaction(() => {
+                    for (const [key, field] of this.fields)
+                        if (field.dirty) field._write(validation.values[key], field);
+                }).result;
+                if (this._disposed || this._submission !== submission) return { applied: false, disposed: this._disposed, result };
+                batch(() => {
+                    for (const [key, field] of this.fields)
+                        if (field._revision === revisions.get(key)) field.accept();
+                });
+                return { applied: true, result };
+            }
+            catch (error) {
+                if (!this._disposed && this._submission === submission)
+                    this._error.value = String(error?.message ?? error);
+                throw error;
+            }
+            finally {
+                if (!this._disposed && this._submission === submission) {
+                    this._submission = null;
+                    this._pending.value = false;
+                }
+            }
+        }
+        dispose = () => {
+            assertUIMutationAllowed();
+            if (this._disposed) return;
+            this._disposed = true;
+            this.owner._cleanups.delete(this.dispose);
+            this._submission = null;
+            this._pending.value = false;
+            for (const field of this.fields.values()) field.dispose();
+        }
+    };
+
+
+    // Retained native controls, measured only when their presentation changes.
+    // Applications choose selectors, priorities, styles and overflow destinations.
+    let UIResponsiveToolbar = class UIResponsiveToolbar {
+        constructor(owner, { container = owner.element, measurementParent = container.parentElement ?? container,
+            controls = () => [...container.children], button = control => control,
+            label = control => control.querySelector(`[data-toolbar-label]`),
+            icon = control => control.querySelector(`[data-toolbar-icon]`),
+            priority = control => control.hasAttribute(`data-toolbar-priority`) ? Number(control.dataset.toolbarPriority) : NaN,
+            overflowClass = `rf-toolbar-overflow`, cacheKey = () => null,
+            minimumLabelScale = 0.65, onResize = null, onOverflow = null,
+            ResizeObserver: Observer = owner.document.defaultView?.ResizeObserver } = {}) {
+            if (!(owner instanceof UIElement) || owner.isDisposed)
+                throw new TypeError(`A responsive toolbar needs a live UI owner.`);
+            if (container?.nodeType !== 1 || measurementParent?.nodeType !== 1 || container.ownerDocument !== owner.document)
+                throw new TypeError(`Toolbar elements must belong to the owner's document.`);
+            if (![controls, button, label, icon, priority, cacheKey].every(callback => typeof callback === `function`) ||
+                [onResize, onOverflow].some(callback => callback !== null && typeof callback !== `function`))
+                throw new TypeError(`Toolbar policies must be functions.`);
+            if (typeof overflowClass !== `string` || !overflowClass || /\s/.test(overflowClass) ||
+                typeof minimumLabelScale !== `number` || minimumLabelScale < 0 || minimumLabelScale > 1)
+                throw new TypeError(`Toolbar overflow class and minimum label scale are invalid.`);
+            this.owner = owner;
+            this.container = container;
+            this.measurementParent = measurementParent;
+            this._controls = controls;
+            this._button = button;
+            this._label = label;
+            this._icon = icon;
+            this._priority = priority;
+            this._cacheKey = cacheKey;
+            this._overflowClass = overflowClass;
+            this._minimumLabelScale = minimumLabelScale;
+            this._onResize = onResize;
+            this._onOverflow = onOverflow;
+            this._Observer = Observer;
+            this._observer = null;
+            this._active = false;
+            this._disposed = false;
+            this._resized = false;
+            this._observedWidth = null;
+            this._pending = null;
+            this._lastAvailable = null;
+            this._lastMeasurement = null;
+            this.measurement = null;
+            this.measurementPasses = 0;
+            this.layoutPasses = 0;
+            owner._ownActive(this);
+        }
+        static fit(candidates, available) {
+            const byPriority = [...candidates].sort((a, b) => a.priority - b.priority);
+            const smallest = byPriority.map(item => item.width).sort((a, b) => a - b);
+            let count = 0, width = 0;
+            for (const size of smallest) {
+                if (width + size > available) break;
+                width += size;
+                count++;
+            }
+            const visible = new Set();
+            for (const [index, item] of byPriority.entries()) {
+                if (!count) break;
+                const rest = byPriority.slice(index + 1).map(value => value.width).sort((a, b) => a - b);
+                if (rest.length < count - 1 || item.width + rest.slice(0, count - 1).reduce((sum, size) => sum + size, 0) > available)
+                    continue;
+                visible.add(item.control);
+                available -= item.width;
+                count--;
+            }
+            return visible;
+        }
+        activate = () => {
+            assertUIMutationAllowed();
+            if (this._active || this._disposed) return;
+            this._active = true;
+            this.measurement = null;
+            if (this._Observer) {
+                this._observer = new this._Observer(entries => {
+                    const entry = entries.find(item => item.target === this.container) ?? entries[0];
+                    if (!entry || entry.contentRect.width === this._observedWidth) return;
+                    this._observedWidth = entry.contentRect.width;
+                    this.schedule();
+                });
+                this._observer.observe(this.container);
+            }
+            this.owner.document.defaultView?.addEventListener(`resize`, this._resize);
+            this.owner.document.fonts?.addEventListener(`loadingdone`, this.invalidateMeasurement);
+            this.owner.document.fonts?.addEventListener(`loadingerror`, this.invalidateMeasurement);
+            this.schedule();
+        }
+        _resize = () => { this._resized = true; this.schedule(); };
+        schedule = () => {
+            assertUIMutationAllowed();
+            if (this._active && !this._disposed)
+                this.owner.scheduler.measure(this.layout);
+        }
+        invalidateMeasurement = () => {
+            assertUIMutationAllowed();
+            this.measurement = null;
+            this.schedule();
+        }
+        layout = () => {
+            if (!this._active || this._disposed) return;
+            const available = Math.floor(this.container.getBoundingClientRect().width);
+            if (!available) return;
+            const controls = [...this._controls()], buttons = controls.map(this._button);
+            const classes = element => [...element.classList].filter(name => name !== this._overflowClass).join(` `);
+            const key = JSON.stringify([
+                this._cacheKey(), classes(this.measurementParent), classes(this.container),
+                buttons.map((button, index) => {
+                    const control = controls[index], label = this._label(button), icon = this._icon(button);
+                    return [this._priority(control), classes(control), classes(button), label?.textContent, icon?.textContent, icon && classes(icon)];
+                }),
+            ]);
+            if (this.measurement?.key !== key || controls.length !== this.measurement.controls.length ||
+                controls.some((control, index) => control !== this.measurement.controls[index] || buttons[index] !== this.measurement.measurements[index].button))
+                this.measurement = { key, controls, ...this.measureControls(controls, buttons) };
+            if (this._lastMeasurement === this.measurement && this._lastAvailable === available && !this._resized)
+                return;
+            this._pending = { measurement: this.measurement, available };
+            this.owner.scheduler.write(this._apply);
+        }
+        measureControls = (controls, buttons) => {
+            const measurement = this.container.cloneNode(false);
+            measurement.removeAttribute(`id`);
+            measurement.inert = true;
+            measurement.setAttribute(`aria-hidden`, `true`);
+            Object.assign(measurement.style, {
+                position: `absolute`, insetInlineStart: `0`, top: `0`, visibility: `hidden`,
+                width: `max-content`, flex: `none`, pointerEvents: `none`,
+            });
+            measurement.style.removeProperty(`column-gap`);
+            const items = controls.map((control, index) => {
+                const button = buttons[index], nested = button !== control;
+                const clone = control.cloneNode(!nested);
+                if (nested) clone.append(button.cloneNode(true));
+                clone.removeAttribute(`id`);
+                clone.classList.remove(this._overflowClass);
+                clone.style.flex = `0 0 auto`;
+                const measuredButton = nested ? clone.firstElementChild : clone;
+                measuredButton.style.removeProperty(`padding-inline`);
+                const label = this._label(measuredButton);
+                label?.style.removeProperty(`font-size`);
+                measurement.append(clone);
+                return { control, button, clone, measuredButton, label, priority: this._priority(control) };
+            });
+            this.measurementParent.append(measurement);
+            try {
+                const view = this.owner.document.defaultView;
+                const gap = parseFloat(view.getComputedStyle(measurement).columnGap) || 0;
+                const measurements = items.map(({ control, button, clone, measuredButton, label, priority }) => {
+                    const style = view.getComputedStyle(measuredButton);
+                    return {
+                        control, button, priority, width: Math.ceil(clone.getBoundingClientRect().width * 64) / 64,
+                        labelWidth: label?.getBoundingClientRect().width || 0,
+                        fontSize: parseFloat(style.fontSize),
+                        padding: (parseFloat(style.paddingInlineStart) || 0) + (parseFloat(style.paddingInlineEnd) || 0),
+                    };
+                });
+                this.measurementPasses++;
+                return { gap, measurements };
+            }
+            finally { measurement.remove(); }
+        }
+        _apply = () => {
+            if (!this._active || this._disposed || !this._pending) return;
+            const { measurement, available } = this._pending;
+            this._pending = null;
+            this.applyWidths(measurement.measurements, measurement.gap, available);
+            this._lastMeasurement = measurement;
+            this._lastAvailable = available;
+            this.layoutPasses++;
+            if (this._resized) {
+                this._resized = false;
+                this._onResize?.(this);
+            }
+        }
+        applyWidths = (measurements, gap, available) => {
+            const focused = this.owner.document.activeElement;
+            const optional = item => Number.isFinite(item.priority) && !item.control.contains(focused);
+            const required = measurements.filter(item => !optional(item));
+            const gapWidth = Math.max(0, required.length - 1) * gap;
+            const totalRequired = required.reduce((sum, item) => sum + item.width, gapWidth);
+            const candidates = measurements.filter(item => optional(item) && item.width > 0).map(item => ({ ...item, width: item.width + gap }));
+            const visible = UIResponsiveToolbar.fit(candidates, available - totalRequired);
+            const labelWidth = required.reduce((sum, item) => sum + item.labelWidth, 0);
+            const paddingWidth = required.reduce((sum, item) => sum + item.padding, gapWidth);
+            const fixedWidth = totalRequired - labelWidth;
+            const minimumLabelWidth = labelWidth * this._minimumLabelScale;
+            const chromeScale = paddingWidth && fixedWidth + minimumLabelWidth > available
+                ? Math.max(0, 1 - (fixedWidth + minimumLabelWidth - available) / paddingWidth) : 1;
+            const labelScale = labelWidth
+                ? Math.max(0, Math.min(1, (available - fixedWidth + paddingWidth * (1 - chromeScale)) / labelWidth)) : 1;
+            const fontSize = labelScale < 1 ? `${Math.floor(required[0].fontSize * labelScale * 64) / 64}px` : ``;
+            const adjustedGap = chromeScale < 1 ? `${gap * chromeScale}px` : ``;
+            if (this.container.style.columnGap !== adjustedGap) this.container.style.columnGap = adjustedGap;
+            for (const item of measurements) {
+                const isOptional = optional(item), hidden = isOptional && !visible.has(item.control);
+                const wasHidden = item.control.classList.contains(this._overflowClass);
+                item.control.classList.toggle(this._overflowClass, hidden);
+                if (wasHidden !== hidden) this._onOverflow?.(item.control, hidden, this);
+                const label = this._label(item.button);
+                if (label && !item.button.hasAttribute(`aria-label`)) item.button.setAttribute(`aria-label`, label.textContent);
+                const size = isOptional ? `` : fontSize;
+                if (label && label.style.fontSize !== size) label.style.fontSize = size;
+                const padding = !isOptional && chromeScale < 1 ? `${item.padding * chromeScale / 2}px` : ``;
+                if (item.button.style.paddingInline !== padding) item.button.style.paddingInline = padding;
+            }
+        }
+        deactivate = () => {
+            assertUIMutationAllowed();
+            if (!this._active) return;
+            this._active = false;
+            this._observer?.disconnect();
+            this._observer = null;
+            this.owner.document.defaultView?.removeEventListener(`resize`, this._resize);
+            this.owner.document.fonts?.removeEventListener(`loadingdone`, this.invalidateMeasurement);
+            this.owner.document.fonts?.removeEventListener(`loadingerror`, this.invalidateMeasurement);
+            this.owner.scheduler.cancel(this.layout);
+            this.owner.scheduler.cancel(this._apply);
+            this._pending = null;
+        }
+        dispose = () => {
+            assertUIMutationAllowed();
+            if (this._disposed) return;
+            this.deactivate();
+            this._disposed = true;
+            this.measurement = null;
+            this.owner._activeResources.delete(this);
+        }
+    };
+
+
     let Device = class Device {
         constructor({ window: windowObject = globalThis.window } = {}) {
             if (!windowObject || typeof windowObject.addEventListener !== `function`)
@@ -18827,10 +20449,18 @@
         Element: { enumerable: true, get: () => UIElement, set: value => { UIElement = value; } },
         UIElement: { enumerable: true, get: () => UIElement, set: value => { UIElement = value; } },
         UIElementBase: { enumerable: true, get: () => UIElement, set: value => { UIElement = value; } },
+        ViewScope: { enumerable: true, get: () => UIViewScope, set: value => { UIViewScope = value; } },
+        externalVisible: { enumerable: true, get: () => uiExternalVisible },
         Panel: { enumerable: true, get: () => UIElementDiv, set: value => { UIElementDiv = value; } },
         UIElementDiv: { enumerable: true, get: () => UIElementDiv, set: value => { UIElementDiv = value; } },
         Button: { enumerable: true, get: () => UIButton, set: value => { UIButton = value; } },
+        ButtonAction: { enumerable: true, get: () => UIButtonAction, set: value => { UIButtonAction = value; } },
         Input: { enumerable: true, get: () => UIInputElement, set: value => { UIInputElement = value; } },
+        TextArea: { enumerable: true, get: () => UITextArea, set: value => { UITextArea = value; } },
+        Select: { enumerable: true, get: () => UISelect, set: value => { UISelect = value; } },
+        FormField: { enumerable: true, get: () => UIFormField, set: value => { UIFormField = value; } },
+        FormFields: { enumerable: true, get: () => UIFormFields, set: value => { UIFormFields = value; } },
+        ResponsiveToolbar: { enumerable: true, get: () => UIResponsiveToolbar, set: value => { UIResponsiveToolbar = value; } },
         UIInputElement: { enumerable: true, get: () => UIInputElement, set: value => { UIInputElement = value; } },
         Icon: { enumerable: true, get: () => UIIcon, set: value => { UIIcon = value; } },
         SimpleTextButton: { enumerable: true, get: () => SimpleTextButton, set: value => { SimpleTextButton = value; } },
@@ -19182,5 +20812,5 @@
         compileExpression: { enumerable: true, value: compileExpression }
     });
 
-    Object.defineProperty(ReactionForge, "version", { enumerable: true, value: "0.5.0" });
+    Object.defineProperty(ReactionForge, "version", { enumerable: true, value: "0.6.0" });
 })();

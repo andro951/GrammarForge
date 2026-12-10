@@ -1,0 +1,226 @@
+{
+  "version": "1.0.2",
+  "channel": "experimental",
+  "baseSourceCommit": "79c47859cdd33e2b8f575b5a9938abb5aab98299",
+  "baseSourceTree": "d84bc4546fe291a8ce0e6fb004fba45995efc4c2",
+  "grammarAndScriptImplementationTree": "86d5ed7c20ef27cd2c33fd24829c02849cc5fa7e",
+  "implementationBuildScriptEntryAndTestsChanged": false,
+  "reactionForge": {
+    "version": "0.6.0",
+    "output": "vendor/reaction-forge/reactionForge.js",
+    "sourceCommit": "1065175fe759b170c5b393ea1074fbde90635cf5",
+    "sourceSha256": "0168365069a9975e59afaa6c3c5b999308639a7d594132c42ef4c91dc9eda0f9",
+    "channel": "experimental",
+    "source": "vendored"
+  },
+  "reactionForgeRelease": {
+    "tag": "v0.6.0",
+    "url": "https://github.com/andro951/ReactionForge/releases/tag/v0.6.0",
+    "prerelease": true,
+    "asset": "reactionForge.js",
+    "assetBytes": 973127,
+    "assetDigest": "sha256:0168365069a9975e59afaa6c3c5b999308639a7d594132c42ef4c91dc9eda0f9"
+  },
+  "node": "v22.24.0",
+  "python": "3.12.16",
+  "chromium": "Google Chrome for Testing 149.0.7827.55",
+  "playwright": "1.62.1",
+  "typescript": "5.9.3",
+  "gates": {
+    "node": {
+      "tests": 108,
+      "pass": 108,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "duration_ms": 841.526695
+    },
+    "types": {
+      "exitCode": 0,
+      "strict": true,
+      "skipLibCheck": false
+    },
+    "browser": {
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "duration_ms": 2693.643588
+    },
+    "buildCheck": {
+      "exitCode": 0
+    },
+    "isolatedDeclarationConsumer": {
+      "exitCode": 0,
+      "strict": true,
+      "skipLibCheck": false,
+      "applicationDeclarationsOutsideArchive": false
+    }
+  },
+  "packaging": {
+    "node": "v22.24.0",
+    "python": "3.12.16",
+    "method": "Public build --check, followed by a full repeat build/package with byte equality of all four artifacts. Existing public TypeScript consumer compiled against only the extracted declaration ZIP; the import path alone is relocated.",
+    "artifacts": {
+      "dist/grammarForge.js": {
+        "bytes": 142722,
+        "sha256": "905eba9e193f5fbdfefe09b1a3db83682811ed5e881c7dc00a35fe86cdace894"
+      },
+      "dist/grammar-forge.manifest.json": {
+        "bytes": 670,
+        "sha256": "bcb19b58abe45f42f7d3116aa01620517f0f7b91ba88bca862d96719c26b20e4"
+      },
+      "dist/grammar-forge-browser.zip": {
+        "bytes": 227664,
+        "sha256": "4fc78a6daf52fe63332a0f27f33bdd557e99857a9bead5c444818ec3c7617b9b"
+      },
+      "dist/grammar-forge-types.zip": {
+        "bytes": 21452,
+        "sha256": "d190afb7481323dc43831613b8dcc81fc9087dd1fd85c9ed8b1ad1e71610b010"
+      }
+    },
+    "allRepeatedBytesEqual": true,
+    "declarationArchiveEntries": [
+      "types/grammar-core.d.ts",
+      "types/grammar-forge.d.ts",
+      "types/metadata.d.ts",
+      "types/script-forge.d.ts",
+      "vendor/reaction-forge/types/geometry2d.d.ts",
+      "vendor/reaction-forge/types/levelCurves.d.ts",
+      "vendor/reaction-forge/types/reaction-forge.d.ts",
+      "vendor/reaction-forge/types/work.d.ts"
+    ],
+    "checkedReferences": [
+      {
+        "source": "types/grammar-forge.d.ts",
+        "target": "../vendor/reaction-forge/types/reaction-forge.d.ts"
+      },
+      {
+        "source": "types/grammar-forge.d.ts",
+        "target": "grammar-core.d.ts"
+      },
+      {
+        "source": "types/grammar-forge.d.ts",
+        "target": "script-forge.d.ts"
+      },
+      {
+        "source": "types/grammar-forge.d.ts",
+        "target": "metadata.d.ts"
+      },
+      {
+        "source": "vendor/reaction-forge/types/reaction-forge.d.ts",
+        "target": "geometry2d.d.ts"
+      },
+      {
+        "source": "vendor/reaction-forge/types/reaction-forge.d.ts",
+        "target": "levelCurves.d.ts"
+      },
+      {
+        "source": "vendor/reaction-forge/types/reaction-forge.d.ts",
+        "target": "work.d.ts"
+      }
+    ],
+    "isolatedConsumer": {
+      "exitCode": 0,
+      "strict": true,
+      "skipLibCheck": false,
+      "applicationDeclarationsOutsideArchive": false
+    },
+    "manifest": {
+      "name": "GrammarForge",
+      "version": "1.0.2",
+      "sha256": "905eba9e193f5fbdfefe09b1a3db83682811ed5e881c7dc00a35fe86cdace894",
+      "sourceFiles": [
+        "src/grammar/errors.js",
+        "src/grammar/lexer.js",
+        "src/grammar/compiler.js",
+        "src/grammar/parser.js",
+        "src/grammar/grammar.js",
+        "src/script/common.js",
+        "src/script/tagged.js",
+        "src/script/compiler.js",
+        "src/script/execution.js",
+        "src/script/language.js",
+        "src/script/forge.js"
+      ],
+      "reactionForge": {
+        "version": "0.6.0",
+        "sourceCommit": "1065175fe759b170c5b393ea1074fbde90635cf5",
+        "sha256": "0168365069a9975e59afaa6c3c5b999308639a7d594132c42ef4c91dc9eda0f9"
+      }
+    },
+    "implementationSourceChanged": false
+  },
+  "screenshots": [
+    {
+      "path": "docs/verification/dependency-refresh-1.0.2/workshop-desktop.png",
+      "sha256": "002884281dc7ea371994be58f4102fa4583127c647cde374e48ff0bb1ba2fcbb",
+      "viewport": {
+        "width": 1440,
+        "height": 1100
+      },
+      "imageSize": {
+        "width": 1440,
+        "height": 1480
+      },
+      "visuallyInspected": true
+    },
+    {
+      "path": "docs/verification/dependency-refresh-1.0.2/workshop-mobile.png",
+      "sha256": "c16856c63be59dbe9a2d40b265efada212f24308ea5f603d5a265349c1d682e3",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "imageSize": {
+        "width": 390,
+        "height": 2197
+      },
+      "visuallyInspected": true
+    }
+  ],
+  "logs": {
+    "node.log": {
+      "path": "docs/verification/dependency-refresh-1.0.2/node.log.gz",
+      "rawSha256": "b10a482cce53cddec58717bfba1533e0bcc444c6af644425f1994fda628de586",
+      "compressedSha256": "fba6689edc4328577aa7f60ced6e8c536f26b805df5619fa370fcd03e1603e6f"
+    },
+    "types.log": {
+      "path": "docs/verification/dependency-refresh-1.0.2/types.log.gz",
+      "rawSha256": "3c1f3bba9d08a434e14e5f8b15def03b9990e217db801ec64f115225f9ed3f3c",
+      "compressedSha256": "869eb09eed348873ecb019ed2609a1734732e7e8e17e33bb8e7a3ea9806373c2"
+    },
+    "browser.log": {
+      "path": "docs/verification/dependency-refresh-1.0.2/browser.log.gz",
+      "rawSha256": "85f8c94bc2d2ea79024b1a4b4a88fbf21a67808b5dd2253160c8dfad97d665f7",
+      "compressedSha256": "353c0bd5fdedfccf942c87313baa2cbc0ffaa7d01d215afad9d59fb542d668e7"
+    },
+    "build-check.log": {
+      "path": "docs/verification/dependency-refresh-1.0.2/build-check.log.gz",
+      "rawSha256": "47c1d8f93f1378127600c81da73be5e8faac0b4f538d717edad8c9c524c6926c",
+      "compressedSha256": "46ce12349cca237054764f354c02247b5f5ae6a0ce7a975fa13cedb6ca4aeb33"
+    },
+    "build-repeat.log": {
+      "path": "docs/verification/dependency-refresh-1.0.2/build-repeat.log.gz",
+      "rawSha256": "84fd979f3b8e6d88538a4aca54b07624edf8daee40146b0df78ff4118f1fd863",
+      "compressedSha256": "c185d7c9c08271f3fe50539d233137c211ae45be00c02c55c6fabcd522c21c99"
+    },
+    "package-first.log": {
+      "path": "docs/verification/dependency-refresh-1.0.2/package-first.log.gz",
+      "rawSha256": "92bd0d85c3945d1328fb49723097cb56b697b63c176094fb73f6fe3fb901da78",
+      "compressedSha256": "f7db12bbd3f23645cbed017f2a5b33ccdfdd17d9c8e03a6150d3bbcb0192a80e"
+    },
+    "package-repeat.log": {
+      "path": "docs/verification/dependency-refresh-1.0.2/package-repeat.log.gz",
+      "rawSha256": "92bd0d85c3945d1328fb49723097cb56b697b63c176094fb73f6fe3fb901da78",
+      "compressedSha256": "f7db12bbd3f23645cbed017f2a5b33ccdfdd17d9c8e03a6150d3bbcb0192a80e"
+    },
+    "isolated-types.log": {
+      "path": "docs/verification/dependency-refresh-1.0.2/isolated-types.log.gz",
+      "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "compressedSha256": "f61f27bd17de546264aa58f40f3aafaac7021e0ef69c17f6b1b4cd7664a037ec"
+    }
+  },
+  "scope": "Dependency/version/package metadata and the missing transitive RF declarations in the ZIP. GF/SF implementation, checkpoint contracts, build.js, entry point and all existing tests are unchanged. Existing tags/assets are preserved; release publication is coordinated separately."
+}

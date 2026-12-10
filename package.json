@@ -1,6 +1,6 @@
 {
   "name": "grammar-forge",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Compiled grammars and resumable scripts on the shared ReactionForge foundation.",
   "main": "index.cjs",
   "types": "types/grammar-forge.d.ts",

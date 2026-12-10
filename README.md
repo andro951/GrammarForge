@@ -212,3 +212,21 @@ not flaky CI pass/fail thresholds.
 ## Gameplay foundation dependency update (1.0.1, experimental)
 
 This distribution retains the accepted optimized grammar compiler and ScriptForge VM and pins ReactionForge 0.5.0 at source `28b77510de7f382f0998210e59be72ddda8e4f2c`, bundle SHA-256 `b7b39e72e5b6bbab8973e1768ed3b439d70940d5bd1c57733653c0b85fd5407c`. The 108 Node tests, declaration consumers, packaged browser workshop and reproducible distribution gate validate the shared dependency. Player automation composition is implemented by CDF.Game.GameAutomation using this existing ScriptForge execution path. No parser or VM is duplicated in CDF.
+
+## Shared UI dependency refresh (1.0.2, experimental)
+
+This packaging revision selects the exact ReactionForge 0.6.0 dependency recorded
+in `reaction-forge.json`. It preserves the GrammarForge compiler and ScriptForge
+runtime source from 1.0.1, including the existing program identity and checkpoint
+contracts. The regenerated distribution has its own 1.0.2 identity and manifest;
+published 1.0.1 assets remain unchanged.
+
+The declaration archive includes every vendored RF declaration referenced by the
+aggregate entry point. Browser consumers still load RF once before GrammarForge,
+and CDF consumers must select that same exact RF version, revision and digest.
+
+Local verification passes all 108 Node tests, the public TypeScript consumer and
+the browser workshop at desktop/mobile sizes. All four distribution artifacts
+reproduce byte for byte, and the existing TypeScript consumer also passes using
+only declarations extracted from the types ZIP. See the
+[verification record](docs/verification/dependency-refresh-1.0.2/local-validation.json).

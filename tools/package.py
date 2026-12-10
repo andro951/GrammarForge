@@ -25,5 +25,5 @@ archive("grammar-forge-browser.zip", [
 ])
 archive("grammar-forge-types.zip", [
     *[str(path.relative_to(root)) for path in (root / "types").glob("*.d.ts")],
-    "vendor/reaction-forge/types/reaction-forge.d.ts",
+    *[str(path.relative_to(root)) for path in (root / "vendor/reaction-forge/types").rglob("*.d.ts")],
 ])

@@ -1,9 +1,9 @@
-// GrammarForge version: 1.0.1
-// ReactionForge dependency: 0.5.0
-// ReactionForge SHA-256: b7b39e72e5b6bbab8973e1768ed3b439d70940d5bd1c57733653c0b85fd5407c
+// GrammarForge version: 1.0.2
+// ReactionForge dependency: 0.6.0
+// ReactionForge SHA-256: 0168365069a9975e59afaa6c3c5b999308639a7d594132c42ef4c91dc9eda0f9
 (()=>{"use strict";
 const RF=globalThis.ReactionForge;if(!RF?.Equation||!RF?.SnapshotCodec)throw Error("Load the pinned ReactionForge build before GrammarForge.");
-if(RF.version!=="0.5.0")throw Error("GrammarForge requires ReactionForge 0.5.0.");
+if(RF.version!=="0.6.0")throw Error("GrammarForge requires ReactionForge 0.6.0.");
 if(globalThis.GrammarForge)throw Error("GrammarForge is already loaded.");const GF={};
 // src/grammar/errors.js
 /** A grammar or input failure with stable, zero-based source offsets. */
@@ -2024,5 +2024,5 @@ GF.compileScript=(source,options={})=>{const forge=options.forge??new ScriptForg
 GF.compileTaggedAst=(ast,options={})=>{const forge=options.forge??new ScriptForge(options);return forge.compileTagged(options.name??'Grammar program',ast,options);};
 
 Object.defineProperties(GF,{GrammarError:{enumerable:true,get:()=>GrammarError,set:value=>{GrammarError=value;}},TokenDefinition:{enumerable:true,get:()=>TokenDefinition,set:value=>{TokenDefinition=value;}},Lexer:{enumerable:true,get:()=>Lexer,set:value=>{Lexer=value;}},RuleFunctionDefinition:{enumerable:true,get:()=>RuleFunctionDefinition,set:value=>{RuleFunctionDefinition=value;}},Grammar:{enumerable:true,get:()=>Grammar,set:value=>{Grammar=value;}},ScriptError:{enumerable:true,get:()=>ScriptError,set:value=>{ScriptError=value;}},PlayerDecision:{enumerable:true,get:()=>PlayerDecision,set:value=>{PlayerDecision=value;}},ScriptForge:{enumerable:true,get:()=>ScriptForge,set:value=>{ScriptForge=value;}},ScriptProgram:{enumerable:true,get:()=>ScriptProgram,set:value=>{ScriptProgram=value;}},ScriptExecution:{enumerable:true,get:()=>ScriptExecution,set:value=>{ScriptExecution=value;}}});
-Object.defineProperties(GF,{version:{value:"1.0.1",enumerable:true},reactionForgeVersion:{value:"0.5.0",enumerable:true},reactionForgeSha256:{value:"b7b39e72e5b6bbab8973e1768ed3b439d70940d5bd1c57733653c0b85fd5407c",enumerable:true},reactionForge:{value:RF,enumerable:true},Globals:{enumerable:true,get:()=>RF.Globals},Equation:{enumerable:true,get:()=>RF.Equation},Fraction:{enumerable:true,get:()=>RF.Fraction}});
+Object.defineProperties(GF,{version:{value:"1.0.2",enumerable:true},reactionForgeVersion:{value:"0.6.0",enumerable:true},reactionForgeSha256:{value:"0168365069a9975e59afaa6c3c5b999308639a7d594132c42ef4c91dc9eda0f9",enumerable:true},reactionForge:{value:RF,enumerable:true},Globals:{enumerable:true,get:()=>RF.Globals},Equation:{enumerable:true,get:()=>RF.Equation},Fraction:{enumerable:true,get:()=>RF.Fraction}});
 globalThis.GrammarForge=GF;if(typeof module!=="undefined"&&module.exports)module.exports=GF;})();
